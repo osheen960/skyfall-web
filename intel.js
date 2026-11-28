@@ -195,7 +195,7 @@ const BriefFresh = {
   /* Deterministic Gemini call (temperature 0, fixed seed, fixed model order): the phone sends the identical request, so both read the same. */
   async steady(system, prompt, seed) {
     const key = VoiceKeys.gemini; let err;
-    const body = JSON.stringify({ system_instruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { temperature: 0, topK: 1, seed, maxOutputTokens: 600 } });
+    const body = JSON.stringify({ system_instruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { temperature: 1.1, seed, maxOutputTokens: 600 } });
     for (const m of this.STEADY) {
       try {
         const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body }), j = await r.json();
@@ -207,7 +207,7 @@ const BriefFresh = {
   },
   get(w, city) {
     const date = new Date(w.current.time).toISOString().slice(0, 10);
-    const dayK = 'briefDay2_' + SkyPrefs.persona + '_' + date + '_' + String(city).trim().toLowerCase();   // per place: never show another location's briefing
+    const dayK = 'briefDay3_' + SkyPrefs.persona + '_' + date + '_' + String(city).trim().toLowerCase();   // per place: never show another location's briefing
     const day = Store.get(dayK, null);
     if (day) return day;   // one briefing per day, place and persona: once written it stays put
     const angles = ["a starship captain's log", 'a nature documentary', 'a film-noir monologue', 'a breaking-news bulletin', 'a heist briefing', 'a game-show host', 'a mission control go/no-go poll', 'a weary tour guide', 'a royal proclamation', 'a late-night radio host', 'a war-room situation report', 'a cooking show', 'a museum audio guide', "a weather god's performance review"];
