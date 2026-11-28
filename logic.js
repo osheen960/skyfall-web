@@ -734,8 +734,8 @@ const Occasions = {
 /* ---------- daily briefing (Android notify/Briefing.kt) ---------- */
 const Briefing = {
   /** Today's notable facts, most important first; each has a few phrasings, so the briefing reads differently daily. */
-  facts(w) {
-    const c = w.current, now = c.time, d = today(w); if (!d) return [];
+  facts(w, anchor) {
+    const c = w.current, now = anchor || c.time, d = today(w); if (!d) return [];
     const from = now - (now % HOUR), day = w.hourly.filter(h => dkey(h.time) === dkey(now) && h.time >= from);
     const seed = Math.floor(T(dkey(now) + 'T00:00') / DAY), pick = (...o) => o[fmod(seed + o.length * 7, o.length)], out = [];
     const wet = day.filter(h => (h.pop || 0) >= 40 || h.precip >= 0.3);
@@ -761,8 +761,6 @@ const Briefing = {
     const wd = dow(now);
     if (wd === 4 || wd === 5) { const wk = w.daily.filter(x => [6, 0].includes(dow(T(x.date + 'T00:00')))).slice(0, 2);
       if (wk.length === 2) out.push([35, `Weekend: Sat ${R(wk[0].min)}–${R(wk[0].max)}° (${wk[0].popMax || 0}% rain), Sun ${R(wk[1].min)}–${R(wk[1].max)}° (${wk[1].popMax || 0}%).`]); }
-    try { const a = Activities.find((SkyPrefs.activities || [])[0]), b = a && Activities.day(w, dkey(now), a).best;
-      if (b) out.push([58, `Best ${a.name.toLowerCase()} window: ${hm(b.tee)}, scoring ${b.score}` + (b.limiter !== 'NONE' ? ` (${b.limiter.toLowerCase()} is the catch).` : '.')]); } catch { }
     if ((d.code || 0) <= 3) out.push([20, pick(`Sunset ${hm(d.sunset)}.`, `Light until ${hm(d.sunset)}.`)]);
     return out.sort((x, y) => y[0] - x[0]).map(x => x[1]);
   },
@@ -787,7 +785,9 @@ const Briefing = {
   },
   aiFacts(w, city) {
     const c = w.current, t = today(w), dt = new Date(c.time);
-    return `City: ${city}. Now ${DOWL[dt.getUTCDay()]} ${dt.getUTCDate()} ${['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][dt.getUTCMonth()]} ${hm(c.time)}: ${R(c.temperature)}C (feels ${R(c.feelsLike)}C), ${Codes.label(c.code)}. Today ${R(t ? t.min : c.temperature)}-${R(t ? t.max : c.temperature)}C, rain chance up to ${(t && t.popMax) || 0}%, UV ${R((t && t.uvMax) || 0)}. Highlights: ${this.facts(w).slice(0, 5).join(' ')}` +
+    // Day-level facts from a fixed 06:00 anchor (no live readings): byte-for-byte the same prompt as Android Briefing.aiFacts.
+    const anchor = T(dkey(c.time) + 'T06:00');
+    return `City: ${city}. Date: ${DOWL[dt.getUTCDay()]} ${dt.getUTCDate()} ${['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][dt.getUTCMonth()]}. Today ${R(t ? t.min : c.temperature)}-${R(t ? t.max : c.temperature)}C, ${t ? Codes.label(t.code) : ''}, rain chance up to ${(t && t.popMax) || 0}%, UV ${R((t && t.uvMax) || 0)}. Highlights: ${this.facts(w, anchor).slice(0, 5).join(' ')}` +
       Occasions.today(dkey(c.time)).map(o => ` Today is ${o.name}.`).join('');
   },
 };

@@ -187,21 +187,37 @@ const ActFresh = {
 /* Freshly written daily briefing (Android Voicebox.briefing): browser AI first, then your Gemini key. */
 const BriefFresh = {
   busy: false,
+  STEADY: ['gemini-flash-latest', 'gemini-2.5-flash', 'gemini-flash-lite-latest', 'gemini-2.0-flash'],
+  /* Same words as Android Voicebox.briefSystem: keep the two in step. */
+  sys(angle) {
+    return `You write the morning briefing on the Skyfall weather console.\n${Voicebox.style()}\nRules: 55 to 95 words, natural British English, in the persona's voice and humour. Open with a fresh greeting (not 'Good morning, city'), then the 2-3 things that actually matter today with their times and numbers, then one practical call (what to wear, when to go out). Frame it like ${angle}, still in the persona's voice. Aim the humour at the weather, never at the reader. Weather only: never mention golf, sport, the gym or any particular activity or hobby. Use ONLY the facts given; never invent times, numbers or events. Plain text, no emojis, no markdown, no lists.`;
+  },
+  /* Deterministic Gemini call (temperature 0, fixed seed, fixed model order): the phone sends the identical request, so both read the same. */
+  async steady(system, prompt, seed) {
+    const key = VoiceKeys.gemini; let err;
+    const body = JSON.stringify({ system_instruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { temperature: 0, topK: 1, seed, maxOutputTokens: 600 } });
+    for (const m of this.STEADY) {
+      try {
+        const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body }), j = await r.json();
+        if (!r.ok) { err = err || new Error(j.error?.message || 'HTTP ' + r.status); if (r.status === 401 || r.status === 403) throw err; continue; }
+        const t = (j.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join(''); if (t.trim()) return t;
+      } catch (e) { err = err || e; if (/API key|PERMISSION/.test(e.message)) throw e; }
+    }
+    throw err || new Error('No briefing');
+  },
   get(w, city) {
     const date = new Date(w.current.time).toISOString().slice(0, 10);
-    const angles = ["a starship captain's log", 'a nature documentary', 'a film-noir monologue', 'a breaking-news bulletin', 'a heist briefing', 'a sports pre-game show', 'a mission control go/no-go poll', 'a weary tour guide', 'a royal proclamation', 'a late-night radio host', 'a war-room situation report', 'a cooking show', 'a museum audio guide', "a weather god's performance review"];
-    const angle = angles[Math.abs(Math.floor(T(date + 'T00:00') / DAY) * 5) % angles.length];
-    const facts = Briefing.aiFacts(w, city), k = 'brief_' + SkyPrefs.persona + '_' + date + '_' + [...(angle + facts)].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) | 0, 0);
-    const dayK = 'briefDay_' + SkyPrefs.persona + '_' + date + '_' + String(city).trim().toLowerCase();   // per place: never show another location's briefing
+    const dayK = 'briefDay2_' + SkyPrefs.persona + '_' + date + '_' + String(city).trim().toLowerCase();   // per place: never show another location's briefing
     const day = Store.get(dayK, null);
     if (day) return day;   // one briefing per day, place and persona: once written it stays put
-    const c = Store.get(k, null); if (c) return c;
-    if (this.busy || (!VoiceKeys.gemini && !self.LanguageModel)) return day;
+    const angles = ["a starship captain's log", 'a nature documentary', 'a film-noir monologue', 'a breaking-news bulletin', 'a heist briefing', 'a game-show host', 'a mission control go/no-go poll', 'a weary tour guide', 'a royal proclamation', 'a late-night radio host', 'a war-room situation report', 'a cooking show', 'a museum audio guide', "a weather god's performance review"];
+    const epochDay = Math.floor(T(date + 'T00:00') / DAY), angle = angles[((epochDay * 5) % angles.length + angles.length) % angles.length];
+    if (this.busy || (!VoiceKeys.gemini && !self.LanguageModel)) return null;
     this.busy = true;
-    const recent = (Store.get('recentBrief', []) || []).slice(-4);
-    const sys = `You write the morning briefing on the Skyfall weather console.\n${Voicebox.style()}\nRules: 55 to 95 words, natural British English, in the persona's voice and humour. Open with a fresh greeting (not 'Good morning, city'), then the 2-3 things that actually matter today with their times and numbers, then one practical call (what to wear, when to go out). Frame it like ${angle}, still in the persona's voice. Aim the humour at the weather, never at the reader. Use ONLY the facts given; never invent times, numbers or events. Plain text, no emojis, no markdown, no lists.` + (recent.length ? `\nDon't reuse jokes, openings or phrasing from these recent briefings:\n- ${recent.join('\n- ')}` : '');
-    Smart.ask(sys, facts).then(x => { const v = x.replace(/[*#_`]/g, '').replace(/\s+/g, ' ').trim(); if (v.length > 40) { Store.set(k, v); Store.set(dayK, v); Store.set('recentBrief', [...recent, v.slice(0, 220)].slice(-5)); window.dispatchEvent(new Event('skyfall:refresh')); } })
+    const sys = this.sys(angle), facts = Briefing.aiFacts(w, city);
+    const go = VoiceKeys.gemini ? this.steady(sys, facts, epochDay) : Smart.ask(sys, facts);
+    go.then(x => { const v = x.replace(/[*#_`]/g, '').replace(/\s+/g, ' ').trim(); if (v.length > 40) { Store.set(dayK, v); window.dispatchEvent(new Event('skyfall:refresh')); } })
       .catch(() => { }).finally(() => { this.busy = false; });
-    return day;
+    return null;
   },
 };
