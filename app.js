@@ -1208,8 +1208,11 @@ boot();
   check(); setInterval(check, 60000); document.addEventListener('visibilitychange', check);
   window.SkySanta = { check };
   // Today's advent scene: plays by itself near the bottom of every page, touch-through, alongside Santa.
-  const adv = document.createElement('div'); adv.setAttribute('aria-hidden', 'true');
-  adv.style.cssText = 'position:fixed;left:0;right:0;bottom:64px;height:38vh;pointer-events:none;z-index:8990';
-  document.body.appendChild(adv);
+  // Small, in the bottom corner, and it ducks out of the way whenever you scroll or touch, so text stays readable.
+  const wrap = document.createElement('div'), adv = document.createElement('div'); wrap.setAttribute('aria-hidden', 'true');
+  wrap.style.cssText = 'position:fixed;right:6px;bottom:70px;width:min(34vw,170px);height:min(34vw,170px);pointer-events:none;z-index:8990;transition:opacity .35s ease';
+  adv.style.cssText = 'position:absolute;inset:0'; wrap.appendChild(adv); document.body.appendChild(wrap);
+  let duck = 0; const away = () => { wrap.style.opacity = '0'; clearTimeout(duck); duck = setTimeout(() => { wrap.style.opacity = '1'; }, 4000); };
+  ['scroll', 'wheel', 'touchstart', 'pointerdown', 'keydown'].forEach(ev => window.addEventListener(ev, away, { passive: true, capture: true }));
   if (typeof Advent !== 'undefined') Advent.auto(adv);
 })();

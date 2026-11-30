@@ -355,7 +355,7 @@ const Advent = (() => {
         cam.fov = 46; cam.updateProjectionMatrix(); camPath = t => { cam.position.set(Math.sin(t * 0.08) * 3, 4.6, 16); cam.lookAt(0, 6.6, -3); }; },
     ];
     (S[day - 1] || S[0])();
-    if (cameo) { scene.add(new T.HemisphereLight(0xdfe8ff, 0x303848, 0.6)); scene.fog = null; cam.zoom = 0.55; cam.updateProjectionMatrix(); }
+    if (cameo) { scene.add(new T.HemisphereLight(0xdfe8ff, 0x303848, 0.6)); scene.fog = null; cam.zoom = 0.8; cam.updateProjectionMatrix(); }
 
     let raf = 0, last = performance.now(), t = 0, alive = true, paused = false;
     const onResize = () => { renderer.setSize(W(), H()); cam.aspect = W() / H(); cam.updateProjectionMatrix(); };
