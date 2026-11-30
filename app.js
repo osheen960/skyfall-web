@@ -876,12 +876,9 @@ function adventPlay(n) {
   const day = adventDay(); if (!day || n > day) return;
   const o = adventOpened(); o.add(n); try { localStorage.setItem('advent_' + new Date().getFullYear(), JSON.stringify([...o])); } catch { }
   const box = document.createElement('div'); box.className = 'adv-modal'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'Advent day ' + n);
-  box.innerHTML = `<div class="adv-card"><div class="t"><span>DAY ${n} // ${esc(Advent.title(n).toUpperCase())}</span><button class="adv-x" aria-label="Close">✕</button></div><div class="adv-stage"><span class="adv-wait">LOADING…</span></div></div>`;
+  box.innerHTML = `<div class="adv-card"><div class="t"><span>DAY ${n} // ${esc(Advent.title(n).toUpperCase())}</span><button class="adv-x" aria-label="Close">✕</button></div><blockquote class="adv-quote">${esc(Advent.quote(n))}</blockquote></div>`;
   document.body.appendChild(box);
-  let h = null, closed = false;
-  Advent.ready().then(() => { if (closed) return; box.querySelector('.adv-wait')?.remove(); h = Advent.mount(box.querySelector('.adv-stage'), n); })
-    .catch(() => { const w = box.querySelector('.adv-wait'); if (w) w.textContent = '3D NOT AVAILABLE ON THIS DEVICE'; });
-  const close = () => { closed = true; try { h && h.stop(); } catch { } box.remove(); renderCore(); };
+  const close = () => { box.remove(); renderCore(); };
   box.addEventListener('click', e => { if (e.target === box || e.target.closest('.adv-x')) close(); });
   document.addEventListener('keydown', function esc1(e) { if (e.key === 'Escape') { document.removeEventListener('keydown', esc1); close(); } });
 }
@@ -1210,4 +1207,9 @@ boot();
   }
   check(); setInterval(check, 60000); document.addEventListener('visibilitychange', check);
   window.SkySanta = { check };
+  // Today's advent scene: plays by itself near the bottom of every page, touch-through, alongside Santa.
+  const adv = document.createElement('div'); adv.setAttribute('aria-hidden', 'true');
+  adv.style.cssText = 'position:fixed;left:0;right:0;bottom:64px;height:38vh;pointer-events:none;z-index:8990';
+  document.body.appendChild(adv);
+  if (typeof Advent !== 'undefined') Advent.auto(adv);
 })();

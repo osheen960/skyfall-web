@@ -12,11 +12,11 @@ const Advent = (() => {
     'By the fire', 'Star biscuits', 'Loading the sleigh', 'Christmas Eve on the rooftop', 'Christmas Day: the nativity',
   ];
 
-  function mount(el, day) {
-    const T = window.THREE;
+  function mount(el, day, opts = {}) {
+    const T = window.THREE, cameo = !!opts.cameo;   // cameo: transparent overlay, just the subject (no sky, ground or room)
     const W = () => el.clientWidth || 300, H = () => el.clientHeight || 300;
-    const renderer = new T.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+    const renderer = new T.WebGLRenderer({ antialias: true, alpha: cameo, powerPreference: cameo ? 'low-power' : 'high-performance' });
+    renderer.setPixelRatio(Math.min(cameo ? 1.5 : 2, window.devicePixelRatio || 1)); if (cameo) renderer.setClearColor(0x000000, 0);
     renderer.setSize(W(), H());
     renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFSoftShadowMap;
     renderer.toneMapping = T.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.1;
@@ -34,6 +34,7 @@ const Advent = (() => {
     function mesh(geo, mat, x = 0, y = 0, z = 0, parent = scene, cast = true) { const m = new T.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = cast; m.receiveShadow = true; parent.add(m); return m; }
     const group = (parent = scene, x = 0, y = 0, z = 0) => { const g = new T.Group(); g.position.set(x, y, z); parent.add(g); return g; };
     function sky(top, bottom, fogNear = 20, fogFar = 90) {
+      if (cameo) return;
       const c = document.createElement('canvas'); c.width = 4; c.height = 256; const g = c.getContext('2d'), gr = g.createLinearGradient(0, 0, 0, 256);
       gr.addColorStop(0, top); gr.addColorStop(1, bottom); g.fillStyle = gr; g.fillRect(0, 0, 4, 256);
       const tx = new T.CanvasTexture(c); tx.colorSpace = T.SRGBColorSpace; scene.background = tx; scene.fog = new T.Fog(new T.Color(bottom), fogNear, fogFar);
@@ -46,6 +47,7 @@ const Advent = (() => {
     }
     function point(color, intensity, dist, x, y, z, shadow = false) { const l = new T.PointLight(color, intensity, dist, 2); l.position.set(x, y, z); l.castShadow = shadow; if (shadow) { l.shadow.mapSize.set(512, 512); l.shadow.bias = -0.002; } scene.add(l); return l; }
     function ground(color = 0xe9f1fb, size = 140, bump = 0.35) {
+      if (cameo) return new T.Group();
       const g = new T.PlaneGeometry(size, size, 90, 90); g.rotateX(-Math.PI / 2); const p = g.attributes.position;
       for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i); p.setY(i, (Math.sin(x * 0.35) * Math.cos(z * 0.3) + Math.sin(x * 0.11 + z * 0.17) * 2) * bump); }
       g.computeVertexNormals(); return mesh(g, M(color, { r: 0.92 }), 0, 0, 0, scene, false);
@@ -54,6 +56,7 @@ const Advent = (() => {
     const SOFT = soft();
     const glowSprite = (color, size, opacity = 1, add = true) => { const sp = new T.Sprite(new T.SpriteMaterial({ map: SOFT, color, transparent: true, opacity, depthWrite: false, fog: false, blending: add ? T.AdditiveBlending : T.NormalBlending })); sp.scale.set(size, size, 1); return sp; };
     function snowfall(n = 1600, box = [40, 22, 40], speed = 1, size = 0.16, cy = 0) {
+      if (cameo) { n = Math.round(n / 5); box = [18, 10, 6]; }
       const g = new T.BufferGeometry(), pos = new Float32Array(n * 3), ph = new Float32Array(n);
       for (let i = 0; i < n; i++) { pos[i * 3] = (rnd() - 0.5) * box[0]; pos[i * 3 + 1] = rnd() * box[1] + cy; pos[i * 3 + 2] = (rnd() - 0.5) * box[2]; ph[i] = rnd() * 6.28; }
       g.setAttribute('position', new T.BufferAttribute(pos, 3));
@@ -61,15 +64,15 @@ const Advent = (() => {
       ups.push((t, dt) => { for (let i = 0; i < n; i++) { let y = pos[i * 3 + 1] - dt * (0.9 + (i % 7) * 0.12) * speed; if (y < cy) y += box[1]; pos[i * 3 + 1] = y; pos[i * 3] += Math.sin(t * 0.8 + ph[i]) * dt * 0.25; } g.attributes.position.needsUpdate = true; });
       return pts;
     }
-    function stars(n = 900, r = 150) { const g = new T.BufferGeometry(), p = new Float32Array(n * 3); for (let i = 0; i < n; i++) { const a = rnd() * 6.28, e = 0.08 + rnd() * 1.3; p[i * 3] = Math.cos(a) * Math.cos(e) * r; p[i * 3 + 1] = Math.sin(e) * r; p[i * 3 + 2] = Math.sin(a) * Math.cos(e) * r; } g.setAttribute('position', new T.BufferAttribute(p, 3)); const s = new T.Points(g, new T.PointsMaterial({ size: 0.9, map: SOFT, transparent: true, depthWrite: false, fog: false, color: 0xf4f8ff })); scene.add(s); ups.push(t => { s.material.opacity = 0.75 + 0.25 * Math.sin(t * 2); }); return s; }
-    function moon(x, y, z, r = 4) { const m = mesh(new T.SphereGeometry(r, 32, 16), new T.MeshBasicMaterial({ color: 0xfff4d6, fog: false }), x, y, z, scene, false); const halo = glowSprite(0xfff0c8, r * 7, 0.45); halo.position.copy(m.position); scene.add(halo); return m; }
+    function stars(n = 900, r = 150) { if (cameo) return null; const g = new T.BufferGeometry(), p = new Float32Array(n * 3); for (let i = 0; i < n; i++) { const a = rnd() * 6.28, e = 0.08 + rnd() * 1.3; p[i * 3] = Math.cos(a) * Math.cos(e) * r; p[i * 3 + 1] = Math.sin(e) * r; p[i * 3 + 2] = Math.sin(a) * Math.cos(e) * r; } g.setAttribute('position', new T.BufferAttribute(p, 3)); const s = new T.Points(g, new T.PointsMaterial({ size: 0.9, map: SOFT, transparent: true, depthWrite: false, fog: false, color: 0xf4f8ff })); scene.add(s); ups.push(t => { s.material.opacity = 0.75 + 0.25 * Math.sin(t * 2); }); return s; }
+    function moon(x, y, z, r = 4) { if (cameo) return null; const m = mesh(new T.SphereGeometry(r, 32, 16), new T.MeshBasicMaterial({ color: 0xfff4d6, fog: false }), x, y, z, scene, false); const halo = glowSprite(0xfff0c8, r * 7, 0.45); halo.position.copy(m.position); scene.add(halo); return m; }
     function pine(x, z, h = 4, parent = scene, snowy = true) {
       const g = group(parent, x, 0, z), green = M(0x1f6b3a, { r: 0.8, flat: true }), white = M(0xf4f8ff, { r: 0.9, flat: true });
       mesh(new T.CylinderGeometry(h * 0.05, h * 0.07, h * 0.25, 8), M(0x5a3a22, { r: 0.9 }), 0, h * 0.12, 0, g);
       for (let k = 0; k < 4; k++) { const r = h * (0.36 - k * 0.07), y = h * (0.3 + k * 0.17); mesh(new T.ConeGeometry(r, h * 0.36, 9), green, 0, y + h * 0.15, 0, g); if (snowy) mesh(new T.ConeGeometry(r * 0.55, h * 0.12, 9), white, 0, y + h * 0.29, 0, g); }
       g.rotation.y = rnd() * 6; return g;
     }
-    function forest(n, rMin, rMax, hMin = 3, hMax = 7) { for (let i = 0; i < n; i++) { const a = rnd() * 6.28, r = rMin + rnd() * (rMax - rMin); pine(Math.cos(a) * r, Math.sin(a) * r, hMin + rnd() * (hMax - hMin)); } }
+    function forest(n, rMin, rMax, hMin = 3, hMax = 7) { if (cameo) return; for (let i = 0; i < n; i++) { const a = rnd() * 6.28, r = rMin + rnd() * (rMax - rMin); pine(Math.cos(a) * r, Math.sin(a) * r, hMin + rnd() * (hMax - hMin)); } }
     function starShape(ro = 1, ri = 0.42, n = 5) { const s = new T.Shape(); for (let i = 0; i < n * 2; i++) { const a = i / (n * 2) * Math.PI * 2 + Math.PI / 2, r = i % 2 ? ri : ro; i ? s.lineTo(Math.cos(a) * r, Math.sin(a) * r) : s.moveTo(Math.cos(a) * r, Math.sin(a) * r); } return s; }
     function star(size, color = 0xffd23d, ei = 2.5) { const g = new T.ExtrudeGeometry(starShape(size, size * 0.42), { depth: size * 0.25, bevelEnabled: true, bevelSize: size * 0.06, bevelThickness: size * 0.06, bevelSegments: 2 }); g.center(); return new T.Mesh(g, M(color, { e: color, ei, r: 0.3, m: 0.2 })); }
     function gift(w, h, d, color, ribbon = 0xffc83d, parent = scene) {
@@ -88,13 +91,14 @@ const Advent = (() => {
       g.userData.head = head; return g;
     }
     function room(wall = 0x3a2416, floor = 0x6a4428) {
+      if (cameo) { scene.add(new T.HemisphereLight(0xffe6c8, 0x2a1a10, 0.9)); const k = new T.DirectionalLight(0xfff0dc, 1.2); k.position.set(-6, 10, 8); scene.add(k); return; }
       sky('#1a0f08', '#2a180c', 18, 60);
       const f = mesh(new T.PlaneGeometry(60, 60), M(floor, { r: 0.7 }), 0, 0, 0, scene, false); f.rotation.x = -Math.PI / 2;
       for (let i = -15; i <= 15; i++) mesh(new T.BoxGeometry(0.04, 0.01, 60), M(0x3e2616), i * 0.9, 0.005, 0, scene, false);
       mesh(new T.PlaneGeometry(60, 30), M(wall, { r: 0.95 }), 0, 15, -6, scene, false);
       scene.add(new T.HemisphereLight(0xffd6a8, 0x1a0f08, 0.35));
     }
-    function bokeh(n = 40, z = -14, spread = 26, cols = [0xffc83d, 0xff4b3a, 0x4fa8ff, 0x58d68d]) { for (let i = 0; i < n; i++) { const sp = glowSprite(cols[i % cols.length], 0.8 + rnd() * 1.8, 0.55); sp.position.set((rnd() - 0.5) * spread, rnd() * 12 - 1, z - rnd() * 6); scene.add(sp); const ph = rnd() * 6; ups.push(t => { sp.material.opacity = 0.35 + 0.3 * Math.sin(t * 1.3 + ph); }); } }
+    function bokeh(n = 40, z = -14, spread = 26, cols = [0xffc83d, 0xff4b3a, 0x4fa8ff, 0x58d68d]) { if (cameo) return; for (let i = 0; i < n; i++) { const sp = glowSprite(cols[i % cols.length], 0.8 + rnd() * 1.8, 0.55); sp.position.set((rnd() - 0.5) * spread, rnd() * 12 - 1, z - rnd() * 6); scene.add(sp); const ph = rnd() * 6; ups.push(t => { sp.material.opacity = 0.35 + 0.3 * Math.sin(t * 1.3 + ph); }); } }
     function flame(x, y, z, size = 1, parent = scene, light = true) {
       const g = group(parent, x, y, z);
       const outer = mesh(new T.SphereGeometry(0.12 * size, 16, 12), new T.MeshBasicMaterial({ color: 0xffa23a, transparent: true, opacity: 0.9 }), 0, 0.12 * size, 0, g, false); outer.scale.set(1, 2.4, 1);
@@ -126,8 +130,8 @@ const Advent = (() => {
     /* ---------- the 25 scenes ---------- */
     const S = [
       // 1 First snow in the pines: a slow glide through a moonlit forest.
-      () => { sky('#06142a', '#2b4f7e', 12, 70); lights({ key: 0xbcd2ff, keyI: 1.2, keyPos: [-10, 18, -14], hemi: 0.55 }); stars(); moon(-30, 40, -90, 5); ground(); for (let i = 0; i < 80; i++) { const x = (rnd() < 0.5 ? -1 : 1) * (3.5 + rnd() * 30), z = 20 - rnd() * 60; pine(x, z, 3 + rnd() * 5); }
-        snowfall(2200, [40, 20, 40]); camPath = t => { const z = 18 - (t * 0.6) % 26; cam.position.set(Math.sin(t * 0.2) * 1.2, 2.2, z); cam.lookAt(Math.sin(t * 0.1) * 3, 2.4, z - 12); }; },
+      () => { sky('#06142a', '#2b4f7e', 12, 70); lights({ key: 0xbcd2ff, keyI: 1.2, keyPos: [-10, 18, -14], hemi: 0.55 }); stars(); moon(-30, 40, -90, 5); ground(); if (cameo) { [-2.5, 0, 2.5].forEach((x, i) => pine(x, -i * 0.5, 3 + i)); } else for (let i = 0; i < 80; i++) { const x = (rnd() < 0.5 ? -1 : 1) * (3.5 + rnd() * 30), z = 20 - rnd() * 60; pine(x, z, 3 + rnd() * 5); }
+        snowfall(2200, [40, 20, 40]); if (cameo) camPath = t => { cam.position.set(Math.sin(t * 0.3) * 4, 3.5, 11); cam.lookAt(0, 2.2, 0); }; else camPath = t => { const z = 18 - (t * 0.6) % 26; cam.position.set(Math.sin(t * 0.2) * 1.2, 2.2, z); cam.lookAt(Math.sin(t * 0.1) * 3, 2.4, z - 12); }; },
       // 2 The wreath: hundreds of needles, glowing berries, a satin bow; slowly turning.
       () => { sky('#0b2416', '#123a24', 30, 80); lights({ key: 0xfff0dc, keyI: 1.4, keyPos: [-6, 8, 12], hemi: 0.4 }); bokeh(36, -10);
         const w = group(scene, 0, 3, 0), greens = [0x1f6b3a, 0x2e8b4a, 0x175a2e].map(c => M(c, { r: 0.7 }));
@@ -351,17 +355,20 @@ const Advent = (() => {
         cam.fov = 46; cam.updateProjectionMatrix(); camPath = t => { cam.position.set(Math.sin(t * 0.08) * 3, 4.6, 16); cam.lookAt(0, 6.6, -3); }; },
     ];
     (S[day - 1] || S[0])();
+    if (cameo) { scene.add(new T.HemisphereLight(0xdfe8ff, 0x303848, 0.6)); scene.fog = null; cam.zoom = 0.55; cam.updateProjectionMatrix(); }
 
-    let raf = 0, last = performance.now(), t = 0, alive = true;
+    let raf = 0, last = performance.now(), t = 0, alive = true, paused = false;
     const onResize = () => { renderer.setSize(W(), H()); cam.aspect = W() / H(); cam.updateProjectionMatrix(); };
     window.addEventListener('resize', onResize);
     function frame(now) {
-      if (!alive) return; const dt = Math.min(0.05, (now - last) / 1000); last = now; t += dt;
+      if (!alive || paused) { raf = 0; return; } const dt = Math.min(0.05, (now - last) / 1000); last = now; t += dt;
       if (Math.abs(cam.aspect - W() / H()) > 0.01) onResize();
       ups.forEach(u => u(t, dt)); camPath(t); renderer.render(scene, cam); raf = requestAnimationFrame(frame);
     }
     raf = requestAnimationFrame(frame);
     return {
+      pause() { paused = true; },
+      resume() { if (!alive || !paused) return; paused = false; last = performance.now(); if (!raf) raf = requestAnimationFrame(frame); },
       /** Advance by hand (previews and tests). */
       step(sec, n = 1) { for (let i = 0; i < n; i++) { t += sec; ups.forEach(u => u(t, sec)); } camPath(t); renderer.render(scene, cam); },
       stop() { alive = false; cancelAnimationFrame(raf); window.removeEventListener('resize', onResize); scene.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) [].concat(o.material).forEach(m => { if (m.map) m.map.dispose(); m.dispose(); }); }); renderer.dispose(); renderer.domElement.remove(); },
@@ -372,6 +379,60 @@ const Advent = (() => {
   let loading = null;
   function ready(base = '') { if (window.THREE) return Promise.resolve(); if (!loading) loading = new Promise((res, rej) => { const s = document.createElement('script'); s.src = base + 'three.min.js'; s.onload = res; s.onerror = rej; document.head.appendChild(s); }); return loading; }
 
-  return { TITLES, title: (d) => TITLES[d - 1] || '', mount, ready };
+  /* One original line per door: Christmas-themed, a little unhinged, always kind. */
+  const QUOTES = [
+    'December has arrived. Hide your wallet, unpack your patience, and remember: the tinsel always wins.',
+    'A wreath is just greenery that went round in circles and decided to look fabulous about it. Be the wreath.',
+    'Gingerbread people lose a leg to the biscuit tin every year and still turn up smiling. Resilience, with icing.',
+    'Light one candle, then another. The dark has no strategy for stubborn people.',
+    'A snowman has no feet, no heating and no exit plan, and still grins at everyone. Be that cheerful about less.',
+    'Hang your stocking with hope and your expectations on a sturdy hook.',
+    'Somewhere, a team of reindeer is doing cardio so one night goes smoothly. Drink some water. Stretch. Solidarity.',
+    'Baubles: fragile, shiny, hanging on by a thread. Deeply relatable. Still the prettiest thing in the room.',
+    'Penguins have no visible knees and no plan, and they still glide. Some days, just belly-slide through.',
+    'Hot chocolate is a hug that lets you hold it by the handle. Have two. Nobody is counting.',
+    'Ring the bells properly. Joy was never meant to use its indoor voice.',
+    'The best part of a present is the second before you know what it is. Live in that second for a while.',
+    'Winter switches on its own lights in the sky without asking anyone. Your kindness needs no permission either.',
+    'A toy train goes in circles all day and is thrilled every single lap. Find the thrill in the lap.',
+    'Skate like nobody is watching. Fall like everybody is, then get up and take a bow.',
+    'Every tree looks ordinary until someone bothers to plug it in. Today, plug yourself in.',
+    'Life shakes you like a snow globe now and then. Let it settle. The view is usually better afterwards.',
+    'Wear the scarf. Be the polar bear. Be warm on purpose.',
+    'Somewhere an elf is hammering a toy at 3am for a stranger’s smile. Do one small, unpaid kindness today.',
+    'Sing the carol even if you only know the first line. Hum the rest with absolute conviction.',
+    'Pull your chair up to the fire and leave the worries outside. They can wait in the cold. They’ve earned it.',
+    'Bake the biscuits shaped like stars and eat the broken ones yourself. That’s the cook’s tax.',
+    'Give generously, wrap badly, mean it completely.',
+    'Christmas Eve: the night the whole world tiptoes. Leave a light on for someone.',
+    'Peace on earth and goodwill to all: news first told to shepherds on a night shift, so it was always meant for ordinary people. Merry Christmas.',
+  ];
+
+  /** Today's advent day (1–25 in December), else 0. */
+  const today = () => { const d = new Date(); return d.getMonth() === 11 && d.getDate() <= 25 ? d.getDate() : 0; };
+
+  /**
+   * Plays today's scene by itself as a transparent, touch-through cameo over the app (like Santa):
+   * about 18 s every minute (the nativity on the 25th stays longer), paused in between to save battery.
+   */
+  function auto(el, base = '') {
+    let h = null, hDay = 0, on = false, stopped = false; const t0 = Date.now();
+    el.style.transition = 'opacity 1.2s ease'; el.style.opacity = '0';
+    async function tick() {
+      if (stopped) return;
+      const day = today(), hidden = document.hidden;
+      const period = 60, win = day === 25 ? 42 : 18, ph = ((Date.now() - t0) / 1000 + period - 5) % period, want = !!day && !hidden && ph < win;
+      if (want && !on) {
+        on = true;
+        try { await ready(base); if (!h || hDay !== day) { if (h) h.stop(); h = mount(el, day, { cameo: true }); hDay = day; } else h.resume(); el.style.opacity = '1'; } catch (e) { on = false; }
+      } else if (!want && on) {
+        on = false; el.style.opacity = '0'; setTimeout(() => { if (!on && h) h.pause(); }, 1300);
+      }
+    }
+    tick(); const iv = setInterval(tick, 1000); document.addEventListener('visibilitychange', tick);
+    return { stop() { stopped = true; clearInterval(iv); if (h) h.stop(); } };
+  }
+
+  return { TITLES, QUOTES, title: (d) => TITLES[d - 1] || '', quote: (d) => QUOTES[d - 1] || '', today, mount, ready, auto };
 })();
 if (typeof window !== 'undefined') window.Advent = Advent;
