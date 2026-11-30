@@ -215,6 +215,7 @@ function renderCore() {
   const cm = comms(w);
   $('#p-core').innerHTML = `<div class="col">
     ${isToday ? briefCard() : ''}
+    ${isToday ? adventCard() : ''}
     ${dayChips(S.w, dkey(c.time))}
     <div class="core" id="core" role="img" aria-label="${R(c.temperature)} degrees, ${esc(Codes.label(c.code))}">
       <canvas></canvas>
@@ -861,6 +862,31 @@ function paras(t, per = 2) {
   });
   return out.map(x => `<p>${esc(x)}</p>`).join('');
 }
+/* Advent calendar, 1–25 December: a door per day, each with its own animation (advent.js, shared with Android). */
+function adventDay() { const d = new Date(); return d.getMonth() === 11 && d.getDate() <= 25 ? d.getDate() : 0; }
+function adventOpened() { try { return new Set(JSON.parse(localStorage.getItem('advent_' + new Date().getFullYear()) || '[]')); } catch { return new Set(); } }
+function adventCard() {
+  const day = adventDay(); if (!day || typeof Advent === 'undefined') return '';
+  const opened = adventOpened();
+  const doors = Array.from({ length: 25 }, (_, i) => { const n = i + 1, st = n > day ? 'locked' : opened.has(n) ? 'open' : n === day ? 'today' : 'ready';
+    return `<button class="adv-door ${st}" data-advent="${n}" ${n > day ? 'disabled aria-disabled="true"' : ''} aria-label="Day ${n}${n > day ? ', locked' : ''}"><b>${n}</b>${st === 'open' ? '<i>✓</i>' : n > day ? '<i>·</i>' : ''}</button>`; }).join('');
+  return `<div class="brief advent"><div class="t"><span>ADVENT // DAY ${day} OF 25</span><span>${opened.has(day) ? 'TODAY OPENED' : 'OPEN TODAY’S DOOR'}</span></div><div class="adv-grid">${doors}</div></div>`;
+}
+function adventPlay(n) {
+  const day = adventDay(); if (!day || n > day) return;
+  const o = adventOpened(); o.add(n); try { localStorage.setItem('advent_' + new Date().getFullYear(), JSON.stringify([...o])); } catch { }
+  const box = document.createElement('div'); box.className = 'adv-modal'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'Advent day ' + n);
+  box.innerHTML = `<div class="adv-card"><div class="t"><span>DAY ${n} // ${esc(Advent.title(n).toUpperCase())}</span><button class="adv-x" aria-label="Close">✕</button></div><canvas></canvas></div>`;
+  document.body.appendChild(box);
+  const cv = box.querySelector('canvas'), ctx = cv.getContext('2d'), t0 = performance.now(); let raf = 0;
+  const frame = now => { const r = cv.getBoundingClientRect(), dpr = Math.min(2, devicePixelRatio || 1); if (cv.width !== Math.round(r.width * dpr)) { cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr); }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0); Advent.draw(ctx, r.width, r.height, (now - t0) / 1000, n); raf = requestAnimationFrame(frame); };
+  raf = requestAnimationFrame(frame);
+  const close = () => { cancelAnimationFrame(raf); box.remove(); renderCore(); };
+  box.addEventListener('click', e => { if (e.target === box || e.target.closest('.adv-x')) close(); });
+  document.addEventListener('keydown', function esc1(e) { if (e.key === 'Escape') { document.removeEventListener('keydown', esc1); close(); } });
+}
+document.addEventListener('click', e => { const d = e.target.closest('[data-advent]'); if (d && !d.disabled) adventPlay(+d.dataset.advent); });
 function briefCard() {
   if (!S.w || !Prefs.briefingOn) return '';
   const city = S.place ? S.place.name : 'your sector', b = Briefing.text(S.w, city);
