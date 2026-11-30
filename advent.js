@@ -1,9 +1,9 @@
-/* Skyfall advent calendar: 25 original animated vignettes, one per day, 1–25 December.
+/* Skyfall advent calendar: 25 real-time 3D scenes (three.js, WebGL), one per day, 1–25 December.
    Shared by the web app and the Android app (copied into the APK's assets and played in a WebView).
-   Advent.draw(ctx, W, H, t, day) paints one frame; t is seconds since the door opened. No pinks or purples. */
+   Advent.mount(el, day) builds the scene inside el and returns { stop() }. Call Advent.ready() first to load three.js.
+   No pinks or purples. Day 25: the nativity, with Santa small and far off in the sky. */
 'use strict';
 const Advent = (() => {
-  const TAU = Math.PI * 2;
   const TITLES = [
     'First snow in the pines', 'The wreath', 'Gingerbread hop', 'Three candles', 'Building a snowman',
     'Stockings on the mantle', 'Reindeer on the ridge', 'The swinging bauble', 'Penguin slide', 'Hot cocoa',
@@ -11,177 +11,367 @@ const Advent = (() => {
     'Lighting the tree', 'Snow globe', 'Polar bear in a scarf', 'The workshop', 'Carollers',
     'By the fire', 'Star biscuits', 'Loading the sleigh', 'Christmas Eve on the rooftop', 'Christmas Day: the nativity',
   ];
-  let c, W, H, s, t;
-  const R = (a) => Math.sin(a * 12.9898 + 78.233) * 43758.5453 % 1, rnd = (i) => Math.abs(R(i));
-  const X = (u) => W / 2 + u * s, Y = (v) => H / 2 + v * s;     // scene units: roughly -150…150 around the centre
-  /* ---- Depth helpers: every solid shape is lit from the upper left, with a soft drop shadow, so nothing reads flat. ---- */
-  function hex(col) { const m = /^#([0-9a-f]{6})$/i.exec(col); if (!m) return null; const n = parseInt(m[1], 16); return [n >> 16, (n >> 8) & 255, n & 255]; }
-  function tone(col, f) { const h = hex(col); if (!h) return col; const k = f >= 0 ? h.map(x => x + (255 - x) * f) : h.map(x => x * (1 + f)); return `rgb(${k.map(x => Math.round(x)).join(',')})`; }
-  let flat = false;   // sky, ground and effects switch shading off
-  function shadowOn(on) { if (on && !flat) { c.shadowColor = 'rgba(0,0,0,0.38)'; c.shadowBlur = 10 * s; c.shadowOffsetX = 3 * s; c.shadowOffsetY = 5 * s; } else { c.shadowColor = 'transparent'; c.shadowBlur = 0; c.shadowOffsetX = 0; c.shadowOffsetY = 0; } }
-  function fill(col) { c.fillStyle = col; }
-  function line(col, w) { c.strokeStyle = col; c.lineWidth = w * s; c.lineCap = 'round'; c.lineJoin = 'round'; }
-  function circ(u, v, r, col) {
-    const x = X(u), y = Y(v), rr = r * s;
-    if (flat || !hex(col) || rr < 2.5) { fill(col); c.beginPath(); c.arc(x, y, rr, 0, TAU); c.fill(); return; }
-    const g = c.createRadialGradient(x - rr * 0.38, y - rr * 0.42, rr * 0.05, x, y, rr * 1.05);
-    g.addColorStop(0, tone(col, 0.55)); g.addColorStop(0.35, tone(col, 0.12)); g.addColorStop(0.85, tone(col, -0.35)); g.addColorStop(1, tone(col, -0.55));
-    shadowOn(true); c.fillStyle = g; c.beginPath(); c.arc(x, y, rr, 0, TAU); c.fill(); shadowOn(false);
-    // Specular glint.
-    c.fillStyle = 'rgba(255,255,255,0.35)'; c.beginPath(); c.ellipse(x - rr * 0.4, y - rr * 0.45, rr * 0.22, rr * 0.13, -0.6, 0, TAU); c.fill();
-  }
-  function ring(u, v, r, col, w) { line(col, w); c.beginPath(); c.arc(X(u), Y(v), r * s, 0, TAU); c.stroke(); }
-  function rect(u, v, w, h, col) {
-    const x = X(u), y = Y(v), ww = w * s, hh = h * s;
-    if (flat || !hex(col)) { fill(col); c.fillRect(x, y, ww, hh); return; }
-    // Box with a lit top edge, a shaded side and a vertical light falloff.
-    const g = c.createLinearGradient(x, y, x + ww * 0.4, y + hh);
-    g.addColorStop(0, tone(col, 0.22)); g.addColorStop(0.5, col); g.addColorStop(1, tone(col, -0.4));
-    shadowOn(true); c.fillStyle = g; c.fillRect(x, y, ww, hh); shadowOn(false);
-    c.fillStyle = 'rgba(255,255,255,0.16)'; c.fillRect(x, y, ww, Math.max(1, hh * 0.08));
-    c.fillStyle = 'rgba(0,0,0,0.18)'; c.fillRect(x + ww * 0.82, y, ww * 0.18, hh);
-  }
-  function poly(pts, col) {
-    c.beginPath(); pts.forEach(([u, v], i) => i ? c.lineTo(X(u), Y(v)) : c.moveTo(X(u), Y(v))); c.closePath();
-    if (flat || !hex(col)) { fill(col); c.fill(); return; }
-    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; pts.forEach(([u, v]) => { x0 = Math.min(x0, X(u)); x1 = Math.max(x1, X(u)); y0 = Math.min(y0, Y(v)); y1 = Math.max(y1, Y(v)); });
-    const g = c.createLinearGradient(x0, y0, x1 * 0.6 + x0 * 0.4, y1);
-    g.addColorStop(0, tone(col, 0.25)); g.addColorStop(0.55, col); g.addColorStop(1, tone(col, -0.42));
-    shadowOn(true); c.fillStyle = g; c.fill(); shadowOn(false);
-  }
-  function seg(u1, v1, u2, v2, col, w) { line(col, w); c.beginPath(); c.moveTo(X(u1), Y(v1)); c.lineTo(X(u2), Y(v2)); c.stroke(); }
-  function glow(u, v, r, col, a) { const g = c.createRadialGradient(X(u), Y(v), 0, X(u), Y(v), r * s); g.addColorStop(0, col.replace('A', a)); g.addColorStop(1, col.replace('A', 0)); c.fillStyle = g; c.beginPath(); c.arc(X(u), Y(v), r * s, 0, TAU); c.fill(); }
-  /** Soft elliptical contact shadow on the ground under an object. */
-  function contact(u, v, rx, ry = rx * 0.22) { const g = c.createRadialGradient(X(u), Y(v), 0, X(u), Y(v), rx * s); g.addColorStop(0, 'rgba(0,0,0,0.38)'); g.addColorStop(1, 'rgba(0,0,0,0)'); c.save(); c.translate(X(u), Y(v)); c.scale(1, ry / rx); c.translate(-X(u), -Y(v)); c.fillStyle = g; c.beginPath(); c.arc(X(u), Y(v), rx * s, 0, TAU); c.fill(); c.restore(); }
-  function text(str, u, v, size, col) { fill(col); c.font = `${size * s}px sans-serif`; c.textAlign = 'center'; c.fillText(str, X(u), Y(v)); }
-  function sky(top, bot) { const g = c.createLinearGradient(0, 0, 0, H); g.addColorStop(0, top); g.addColorStop(0.7, bot); g.addColorStop(1, tone(bot, 0.12)); c.fillStyle = g; c.fillRect(0, 0, W, H); }
-  function stars(n, seed = 1) { for (let i = 0; i < n; i++) { const a = 0.4 + 0.6 * Math.abs(Math.sin(t * (1 + rnd(i + seed)) + i)); fill(`rgba(240,246,255,${a})`); c.fillRect(rnd(i * 3 + seed) * W, rnd(i * 7 + seed) * H * 0.55, 1.6, 1.6); } }
-  /* Three depth layers: far flakes small, dim and slow; near flakes big, soft-edged and fast (parallax). */
-  function snow(n, speed = 1, seed = 3) {
-    for (let i = 0; i < n; i++) {
-      const z = rnd(i + seed), near = z > 0.85, sz = near ? 3 + z * 4 : 0.6 + z * 2.2, sp = (8 + 50 * z * z) * speed;
-      const y = ((rnd(i * 5 + seed) * (H + 40) + t * sp * Math.max(1, s * 0.6)) % (H + 40)) - 20, x = (rnd(i * 11 + seed) * W + Math.sin(t * (0.5 + z) + i) * 14 * z * s + W) % W, r = sz * Math.max(1, s * 0.6);
-      if (near) { const g = c.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, 'rgba(250,252,255,0.75)'); g.addColorStop(1, 'rgba(250,252,255,0)'); c.fillStyle = g; }
-      else fill(`rgba(240,246,255,${0.3 + 0.6 * z})`);
-      c.beginPath(); c.arc(x, y, r, 0, TAU); c.fill();
+
+  function mount(el, day) {
+    const T = window.THREE;
+    const W = () => el.clientWidth || 300, H = () => el.clientHeight || 300;
+    const renderer = new T.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+    renderer.setSize(W(), H());
+    renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFSoftShadowMap;
+    renderer.toneMapping = T.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.1;
+    renderer.outputColorSpace = T.SRGBColorSpace;
+    el.appendChild(renderer.domElement);
+    renderer.domElement.style.display = 'block'; renderer.domElement.style.width = '100%'; renderer.domElement.style.height = '100%';
+
+    const scene = new T.Scene();
+    const cam = new T.PerspectiveCamera(38, W() / H(), 0.1, 400);
+    const ups = [];   // per-frame updaters: (t, dt) => void
+
+    /* ---------- kit ---------- */
+    const rnd = (() => { let s = day * 9301 + 49297; return () => ((s = (s * 9301 + 49297) % 233280) / 233280); })();
+    const M = (color, o = {}) => new T.MeshStandardMaterial({ color, roughness: o.r ?? 0.6, metalness: o.m ?? 0, emissive: o.e ?? 0x000000, emissiveIntensity: o.ei ?? 1, flatShading: !!o.flat, side: o.side ?? T.FrontSide });
+    function mesh(geo, mat, x = 0, y = 0, z = 0, parent = scene, cast = true) { const m = new T.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = cast; m.receiveShadow = true; parent.add(m); return m; }
+    const group = (parent = scene, x = 0, y = 0, z = 0) => { const g = new T.Group(); g.position.set(x, y, z); parent.add(g); return g; };
+    function sky(top, bottom, fogNear = 20, fogFar = 90) {
+      const c = document.createElement('canvas'); c.width = 4; c.height = 256; const g = c.getContext('2d'), gr = g.createLinearGradient(0, 0, 0, 256);
+      gr.addColorStop(0, top); gr.addColorStop(1, bottom); g.fillStyle = gr; g.fillRect(0, 0, 4, 256);
+      const tx = new T.CanvasTexture(c); tx.colorSpace = T.SRGBColorSpace; scene.background = tx; scene.fog = new T.Fog(new T.Color(bottom), fogNear, fogFar);
     }
+    function lights(o = {}) {
+      scene.add(new T.HemisphereLight(o.sky ?? 0x9fbfe6, o.ground ?? 0x2a3040, o.hemi ?? 0.7));
+      const d = new T.DirectionalLight(o.key ?? 0xdfe8ff, o.keyI ?? 1.6); d.position.set(...(o.keyPos ?? [-8, 14, 10]));
+      d.castShadow = true; d.shadow.mapSize.set(1024, 1024); const sc = d.shadow.camera; sc.left = -16; sc.right = 16; sc.top = 16; sc.bottom = -16; sc.far = 60; d.shadow.bias = -0.0008; d.shadow.radius = 4;
+      scene.add(d); return d;
+    }
+    function point(color, intensity, dist, x, y, z, shadow = false) { const l = new T.PointLight(color, intensity, dist, 2); l.position.set(x, y, z); l.castShadow = shadow; if (shadow) { l.shadow.mapSize.set(512, 512); l.shadow.bias = -0.002; } scene.add(l); return l; }
+    function ground(color = 0xe9f1fb, size = 140, bump = 0.35) {
+      const g = new T.PlaneGeometry(size, size, 90, 90); g.rotateX(-Math.PI / 2); const p = g.attributes.position;
+      for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i); p.setY(i, (Math.sin(x * 0.35) * Math.cos(z * 0.3) + Math.sin(x * 0.11 + z * 0.17) * 2) * bump); }
+      g.computeVertexNormals(); return mesh(g, M(color, { r: 0.92 }), 0, 0, 0, scene, false);
+    }
+    function soft() { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'), gr = g.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.4, 'rgba(255,255,255,0.7)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); return new T.CanvasTexture(c); }
+    const SOFT = soft();
+    const glowSprite = (color, size, opacity = 1, add = true) => { const sp = new T.Sprite(new T.SpriteMaterial({ map: SOFT, color, transparent: true, opacity, depthWrite: false, fog: false, blending: add ? T.AdditiveBlending : T.NormalBlending })); sp.scale.set(size, size, 1); return sp; };
+    function snowfall(n = 1600, box = [40, 22, 40], speed = 1, size = 0.16, cy = 0) {
+      const g = new T.BufferGeometry(), pos = new Float32Array(n * 3), ph = new Float32Array(n);
+      for (let i = 0; i < n; i++) { pos[i * 3] = (rnd() - 0.5) * box[0]; pos[i * 3 + 1] = rnd() * box[1] + cy; pos[i * 3 + 2] = (rnd() - 0.5) * box[2]; ph[i] = rnd() * 6.28; }
+      g.setAttribute('position', new T.BufferAttribute(pos, 3));
+      const pts = new T.Points(g, new T.PointsMaterial({ size, map: SOFT, transparent: true, depthWrite: false, color: 0xffffff, opacity: 0.95 })); scene.add(pts);
+      ups.push((t, dt) => { for (let i = 0; i < n; i++) { let y = pos[i * 3 + 1] - dt * (0.9 + (i % 7) * 0.12) * speed; if (y < cy) y += box[1]; pos[i * 3 + 1] = y; pos[i * 3] += Math.sin(t * 0.8 + ph[i]) * dt * 0.25; } g.attributes.position.needsUpdate = true; });
+      return pts;
+    }
+    function stars(n = 900, r = 150) { const g = new T.BufferGeometry(), p = new Float32Array(n * 3); for (let i = 0; i < n; i++) { const a = rnd() * 6.28, e = 0.08 + rnd() * 1.3; p[i * 3] = Math.cos(a) * Math.cos(e) * r; p[i * 3 + 1] = Math.sin(e) * r; p[i * 3 + 2] = Math.sin(a) * Math.cos(e) * r; } g.setAttribute('position', new T.BufferAttribute(p, 3)); const s = new T.Points(g, new T.PointsMaterial({ size: 0.9, map: SOFT, transparent: true, depthWrite: false, fog: false, color: 0xf4f8ff })); scene.add(s); ups.push(t => { s.material.opacity = 0.75 + 0.25 * Math.sin(t * 2); }); return s; }
+    function moon(x, y, z, r = 4) { const m = mesh(new T.SphereGeometry(r, 32, 16), new T.MeshBasicMaterial({ color: 0xfff4d6, fog: false }), x, y, z, scene, false); const halo = glowSprite(0xfff0c8, r * 7, 0.45); halo.position.copy(m.position); scene.add(halo); return m; }
+    function pine(x, z, h = 4, parent = scene, snowy = true) {
+      const g = group(parent, x, 0, z), green = M(0x1f6b3a, { r: 0.8, flat: true }), white = M(0xf4f8ff, { r: 0.9, flat: true });
+      mesh(new T.CylinderGeometry(h * 0.05, h * 0.07, h * 0.25, 8), M(0x5a3a22, { r: 0.9 }), 0, h * 0.12, 0, g);
+      for (let k = 0; k < 4; k++) { const r = h * (0.36 - k * 0.07), y = h * (0.3 + k * 0.17); mesh(new T.ConeGeometry(r, h * 0.36, 9), green, 0, y + h * 0.15, 0, g); if (snowy) mesh(new T.ConeGeometry(r * 0.55, h * 0.12, 9), white, 0, y + h * 0.29, 0, g); }
+      g.rotation.y = rnd() * 6; return g;
+    }
+    function forest(n, rMin, rMax, hMin = 3, hMax = 7) { for (let i = 0; i < n; i++) { const a = rnd() * 6.28, r = rMin + rnd() * (rMax - rMin); pine(Math.cos(a) * r, Math.sin(a) * r, hMin + rnd() * (hMax - hMin)); } }
+    function starShape(ro = 1, ri = 0.42, n = 5) { const s = new T.Shape(); for (let i = 0; i < n * 2; i++) { const a = i / (n * 2) * Math.PI * 2 + Math.PI / 2, r = i % 2 ? ri : ro; i ? s.lineTo(Math.cos(a) * r, Math.sin(a) * r) : s.moveTo(Math.cos(a) * r, Math.sin(a) * r); } return s; }
+    function star(size, color = 0xffd23d, ei = 2.5) { const g = new T.ExtrudeGeometry(starShape(size, size * 0.42), { depth: size * 0.25, bevelEnabled: true, bevelSize: size * 0.06, bevelThickness: size * 0.06, bevelSegments: 2 }); g.center(); return new T.Mesh(g, M(color, { e: color, ei, r: 0.3, m: 0.2 })); }
+    function gift(w, h, d, color, ribbon = 0xffc83d, parent = scene) {
+      const g = group(parent); mesh(new T.BoxGeometry(w, h, d), M(color, { r: 0.45 }), 0, h / 2, 0, g);
+      const rb = M(ribbon, { r: 0.3, m: 0.4 }); mesh(new T.BoxGeometry(w * 1.01, h * 1.01, d * 0.16), rb, 0, h / 2, 0, g); mesh(new T.BoxGeometry(w * 0.16, h * 1.01, d * 1.01), rb, 0, h / 2, 0, g);
+      const bow = new T.TorusGeometry(Math.min(w, d) * 0.16, Math.min(w, d) * 0.05, 8, 20); mesh(bow, rb, -w * 0.12, h + w * 0.08, 0, g).rotation.z = 0.6; mesh(bow, rb, w * 0.12, h + w * 0.08, 0, g).rotation.z = -0.6;
+      return g;
+    }
+    /** A figure: robe, shoulders, head, optional pointed hat. */
+    function figure(color, parent = scene, x = 0, z = 0, scale = 1, hat = null, skin = 0xf0c8a0) {
+      const g = group(parent, x, 0, z); g.scale.setScalar(scale);
+      mesh(new T.CylinderGeometry(0.32, 0.62, 1.7, 20), M(color, { r: 0.75 }), 0, 0.85, 0, g);
+      mesh(new T.SphereGeometry(0.34, 24, 16), M(color, { r: 0.75 }), 0, 1.65, 0, g).scale.set(1.25, 0.6, 1.1);
+      const head = mesh(new T.SphereGeometry(0.3, 24, 16), M(skin, { r: 0.55 }), 0, 2.05, 0, g);
+      if (hat) { mesh(new T.ConeGeometry(0.3, 0.55, 16), M(hat, { r: 0.7 }), 0, 2.45, 0, g).rotation.z = -0.25; mesh(new T.SphereGeometry(0.08, 10, 8), M(0xf4f4f4), 0.12, 2.68, 0, g); mesh(new T.TorusGeometry(0.29, 0.06, 8, 20), M(0xf4f4f4, { r: 0.9 }), 0, 2.22, 0, g).rotation.x = Math.PI / 2; }
+      g.userData.head = head; return g;
+    }
+    function room(wall = 0x3a2416, floor = 0x6a4428) {
+      sky('#1a0f08', '#2a180c', 18, 60);
+      const f = mesh(new T.PlaneGeometry(60, 60), M(floor, { r: 0.7 }), 0, 0, 0, scene, false); f.rotation.x = -Math.PI / 2;
+      for (let i = -15; i <= 15; i++) mesh(new T.BoxGeometry(0.04, 0.01, 60), M(0x3e2616), i * 0.9, 0.005, 0, scene, false);
+      mesh(new T.PlaneGeometry(60, 30), M(wall, { r: 0.95 }), 0, 15, -6, scene, false);
+      scene.add(new T.HemisphereLight(0xffd6a8, 0x1a0f08, 0.35));
+    }
+    function bokeh(n = 40, z = -14, spread = 26, cols = [0xffc83d, 0xff4b3a, 0x4fa8ff, 0x58d68d]) { for (let i = 0; i < n; i++) { const sp = glowSprite(cols[i % cols.length], 0.8 + rnd() * 1.8, 0.55); sp.position.set((rnd() - 0.5) * spread, rnd() * 12 - 1, z - rnd() * 6); scene.add(sp); const ph = rnd() * 6; ups.push(t => { sp.material.opacity = 0.35 + 0.3 * Math.sin(t * 1.3 + ph); }); } }
+    function flame(x, y, z, size = 1, parent = scene, light = true) {
+      const g = group(parent, x, y, z);
+      const outer = mesh(new T.SphereGeometry(0.12 * size, 16, 12), new T.MeshBasicMaterial({ color: 0xffa23a, transparent: true, opacity: 0.9 }), 0, 0.12 * size, 0, g, false); outer.scale.set(1, 2.4, 1);
+      const inner = mesh(new T.SphereGeometry(0.07 * size, 12, 10), new T.MeshBasicMaterial({ color: 0xfff4c8 }), 0, 0.09 * size, 0, g, false); inner.scale.set(1, 2, 1);
+      const halo = glowSprite(0xffb547, 1.4 * size, 0.6); halo.position.y = 0.18 * size; g.add(halo);
+      let l = null; if (light) { l = new T.PointLight(0xffa64d, 3 * size, 9 * size, 2); l.position.set(0, 0.3 * size, 0); g.add(l); }
+      const ph = rnd() * 9; ups.push(t => { const f = 1 + 0.12 * Math.sin(t * 17 + ph) + 0.08 * Math.sin(t * 29 + ph * 2); outer.scale.set(f, 2.4 * f, f); outer.rotation.z = Math.sin(t * 7 + ph) * 0.12; if (l) l.intensity = 3 * size * f; });
+      return g;
+    }
+    function smoke(x, y, z, color = 0xffffff, rate = 1, rise = 1.2, n = 40, op = 0.45) {
+      const sps = []; for (let i = 0; i < n; i++) { const sp = glowSprite(color, 1, 0, false); scene.add(sp); sps.push({ sp, life: i / n }); }
+      ups.push((t, dt) => sps.forEach(o => { o.life = (o.life + dt * 0.35 * rate) % 1; const L = o.life; o.sp.position.set(x + Math.sin(L * 6 + t) * 0.25 * L, y + L * 3 * rise, z); const s = 0.3 + L * 1.4; o.sp.scale.set(s, s, 1); o.sp.material.opacity = op * Math.sin(L * Math.PI); }));
+    }
+    function reindeer(parent = scene, color = 0x7a4a2a) {
+      const g = group(parent), mat = M(color, { r: 0.8 }), dark = M(0x2a1a10), ant = M(0xc9a26a, { r: 0.6 });
+      mesh(new T.CapsuleGeometry(0.42, 1.3, 8, 16), mat, 0, 1.5, 0, g).rotation.z = Math.PI / 2;
+      mesh(new T.CapsuleGeometry(0.18, 0.7, 6, 10), mat, 0.85, 2.1, 0, g).rotation.z = -0.6;
+      mesh(new T.CapsuleGeometry(0.2, 0.45, 6, 12), mat, 1.25, 2.55, 0, g).rotation.z = Math.PI / 2 - 0.3;
+      mesh(new T.SphereGeometry(0.08, 10, 8), dark, 1.6, 2.42, 0, g);
+      [-1, 1].forEach(sd => { const a = group(g, 1.15, 2.75, sd * 0.15); mesh(new T.CylinderGeometry(0.03, 0.04, 0.7, 6), ant, 0, 0.3, 0, a).rotation.z = 0.35; mesh(new T.CylinderGeometry(0.025, 0.03, 0.35, 6), ant, -0.15, 0.45, sd * 0.1, a).rotation.z = 1.1; mesh(new T.CylinderGeometry(0.025, 0.03, 0.3, 6), ant, 0.02, 0.55, sd * 0.12, a).rotation.z = -0.5; });
+      const legs = []; [[-0.6, -0.22], [-0.6, 0.22], [0.6, -0.22], [0.6, 0.22]].forEach(([lx, lz]) => { const leg = group(g, lx, 1.3, lz); mesh(new T.CylinderGeometry(0.07, 0.06, 1.2, 8), mat, 0, -0.6, 0, leg); mesh(new T.CylinderGeometry(0.08, 0.08, 0.12, 8), dark, 0, -1.2, 0, leg); legs.push(leg); });
+      g.userData.walk = (t, sp = 6) => legs.forEach((l, i) => { l.rotation.z = Math.sin(t * sp + (i % 2 ? 0 : Math.PI) + (i > 1 ? Math.PI / 2 : 0)) * 0.45; });
+      return g;
+    }
+    function lathe(points, mat, x = 0, y = 0, z = 0, parent = scene, seg = 48) { return mesh(new T.LatheGeometry(points.map(([a, b]) => new T.Vector2(a, b)), seg), mat, x, y, z, parent); }
+    function textSprite(str, color = '#ffd23d', size = 1) { const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'); g.font = '96px serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = color; g.shadowColor = color; g.shadowBlur = 18; g.fillText(str, 64, 70); const sp = new T.Sprite(new T.SpriteMaterial({ map: new T.CanvasTexture(c), transparent: true, depthWrite: false })); sp.scale.set(size, size, 1); scene.add(sp); return sp; }
+    let camPath = () => { cam.position.set(0, 4, 14); cam.lookAt(0, 2, 0); };
+
+    /* ---------- the 25 scenes ---------- */
+    const S = [
+      // 1 First snow in the pines: a slow glide through a moonlit forest.
+      () => { sky('#06142a', '#2b4f7e', 12, 70); lights({ key: 0xbcd2ff, keyI: 1.2, keyPos: [-10, 18, -14], hemi: 0.55 }); stars(); moon(-30, 40, -90, 5); ground(); for (let i = 0; i < 80; i++) { const x = (rnd() < 0.5 ? -1 : 1) * (3.5 + rnd() * 30), z = 20 - rnd() * 60; pine(x, z, 3 + rnd() * 5); }
+        snowfall(2200, [40, 20, 40]); camPath = t => { const z = 18 - (t * 0.6) % 26; cam.position.set(Math.sin(t * 0.2) * 1.2, 2.2, z); cam.lookAt(Math.sin(t * 0.1) * 3, 2.4, z - 12); }; },
+      // 2 The wreath: hundreds of needles, glowing berries, a satin bow; slowly turning.
+      () => { sky('#0b2416', '#123a24', 30, 80); lights({ key: 0xfff0dc, keyI: 1.4, keyPos: [-6, 8, 12], hemi: 0.4 }); bokeh(36, -10);
+        const w = group(scene, 0, 3, 0), greens = [0x1f6b3a, 0x2e8b4a, 0x175a2e].map(c => M(c, { r: 0.7 }));
+        for (let i = 0; i < 420; i++) { const a = rnd() * 6.28, r = 2.2 + (rnd() - 0.5) * 0.9, n = mesh(new T.ConeGeometry(0.09, 0.75, 5), greens[i % 3], Math.cos(a) * r, Math.sin(a) * r, (rnd() - 0.5) * 0.7, w); n.rotation.set(rnd() * 3, rnd() * 3, a + Math.PI / 2 + (rnd() - 0.5)); }
+        const berries = []; for (let i = 0; i < 26; i++) { const a = i / 26 * 6.28 + rnd() * 0.2, r = 2.2 + (rnd() - 0.5) * 0.6; berries.push(mesh(new T.SphereGeometry(0.13, 16, 12), M(0xc81e1e, { r: 0.25, e: 0xff2a1a, ei: 0 }), Math.cos(a) * r, Math.sin(a) * r, 0.35, w)); }
+        const bow = M(0xc81e1e, { r: 0.35, m: 0.1 }); [-1, 1].forEach(sd => { const l = mesh(new T.TorusGeometry(0.42, 0.13, 12, 32), bow, sd * 0.45, 2.55, 0.45, w); l.scale.set(1, 0.65, 0.5); l.rotation.z = sd * 0.3; mesh(new T.BoxGeometry(0.3, 1.3, 0.05), bow, sd * 0.3, 1.8, 0.45, w).rotation.z = sd * 0.25; });
+        mesh(new T.SphereGeometry(0.2, 16, 12), bow, 0, 2.55, 0.5, w);
+        ups.push(t => { w.rotation.y = Math.sin(t * 0.4) * 0.35; berries.forEach((b, i) => { b.material.emissiveIntensity = (Math.sin(t * 2.5 + i * 1.7) > 0.6) ? 1.6 : 0.05; }); });
+        camPath = () => { cam.position.set(0, 3.2, 9.5); cam.lookAt(0, 3, 0); }; },
+      // 3 Gingerbread hop: an iced biscuit bounding through the snow.
+      () => { sky('#1c3a66', '#8fb4dc', 15, 70); lights({ keyI: 1.8 }); ground(0xeef4fc); forest(30, 9, 40); snowfall(1200);
+        const head = new T.Shape(); head.absarc(0, 1.55, 0.42, 0, Math.PI * 2); const body = new T.Shape(); body.moveTo(-0.35, 1.2); body.lineTo(-1.0, 1.05); body.quadraticCurveTo(-1.15, 0.85, -0.95, 0.75); body.lineTo(-0.4, 0.8); body.lineTo(-0.55, 0.0); body.quadraticCurveTo(-0.45, -0.15, -0.25, -0.05); body.lineTo(0, 0.45); body.lineTo(0.25, -0.05); body.quadraticCurveTo(0.45, -0.15, 0.55, 0); body.lineTo(0.4, 0.8); body.lineTo(0.95, 0.75); body.quadraticCurveTo(1.15, 0.85, 1.0, 1.05); body.lineTo(0.35, 1.2); body.closePath();
+        const gb = group(), ex = { depth: 0.22, bevelEnabled: true, bevelSize: 0.07, bevelThickness: 0.07, bevelSegments: 4 }, ginger = M(0xb5652e, { r: 0.75 });
+        mesh(new T.ExtrudeGeometry(body, ex), ginger, 0, 0, 0, gb); mesh(new T.ExtrudeGeometry(head, ex), ginger, 0, 0, 0, gb);
+        const icing = M(0xffffff, { r: 0.4 }); [-0.15, 0.15].forEach(x => mesh(new T.SphereGeometry(0.06, 12, 8), M(0x2a1a10), x, 1.65, 0.3, gb));
+        mesh(new T.TorusGeometry(0.18, 0.03, 8, 20, Math.PI), icing, 0, 1.5, 0.3, gb).rotation.z = Math.PI;
+        [0.95, 0.75].forEach((y, i) => mesh(new T.SphereGeometry(0.085, 14, 10), M(i ? 0x2fa84f : 0xd42a2a, { r: 0.3 }), 0, y, 0.3, gb));
+        [-1, 1].forEach(sd => { mesh(new T.TorusGeometry(0.12, 0.025, 6, 16, Math.PI), icing, sd * 0.85, 0.92, 0.3, gb).rotation.z = sd > 0 ? 0 : Math.PI; });
+        ups.push(t => { const ph = (t * 1.6) % 1, x = ((t * 1.2) % 16) - 8; gb.position.set(x, Math.sin(ph * Math.PI) * 1.6, 0); gb.rotation.y = Math.sin(t * 0.7) * 0.5; gb.rotation.z = Math.sin(ph * Math.PI * 2) * 0.15; const sq = ph < 0.08 || ph > 0.92 ? 0.85 : 1; gb.scale.set(1.3 / Math.sqrt(sq), 1.3 * sq, 1.3); });
+        camPath = () => { cam.position.set(0, 2.6, 11); cam.lookAt(0, 1.6, 0); }; },
+      // 4 Three candles on a dark shelf, flames lighting the greenery.
+      () => { room(0x1e1610, 0x3e2616); mesh(new T.BoxGeometry(9, 0.3, 2.4), M(0x5a3a22, { r: 0.6 }), 0, 1, 0);
+        [-2, 0, 2].forEach((x, i) => { const h = 2 + i * 0.5; lathe([[0, 0], [0.42, 0], [0.42, h - 0.05], [0.38, h], [0.05, h - 0.06], [0, h - 0.06]], M(0xf4eedc, { r: 0.5 }), x, 1.15, 0.2); mesh(new T.CylinderGeometry(0.02, 0.02, 0.18, 6), M(0x1a1a1a), x, 1.15 + h, 0.2); flame(x, 1.2 + h, 0.2, 1, scene, true); });
+        for (let i = 0; i < 40; i++) mesh(new T.ConeGeometry(0.06, 0.6, 5), M(0x1f6b3a, { r: 0.8 }), (rnd() - 0.5) * 7, 1.25, 0.6 + rnd() * 0.5).rotation.set(Math.PI / 2 + (rnd() - 0.5), rnd() * 6, 0);
+        for (let i = 0; i < 7; i++) mesh(new T.SphereGeometry(0.12, 16, 12), M(0xc81e1e, { r: 0.2, m: 0.3 }), (rnd() - 0.5) * 6, 1.3, 0.9);
+        camPath = t => { cam.position.set(Math.sin(t * 0.15) * 2.5, 3.2, 8); cam.lookAt(0, 2.4, 0); }; },
+      // 5 Building a snowman: the snowballs roll in and stack, then the hat lands.
+      () => { sky('#2b5a8e', '#bcd4ec', 18, 80); lights({ keyI: 2 }); ground(); forest(40, 9, 45); snowfall(1400, [40, 20, 40], 0.6);
+        const snowM = M(0xf8fbff, { r: 0.85 }), sm = group(); const b1 = mesh(new T.SphereGeometry(1.3, 40, 30), snowM, 0, 1.2, 0, sm), b2 = mesh(new T.SphereGeometry(0.95, 40, 30), snowM, 0, 3.0, 0, sm), b3 = mesh(new T.SphereGeometry(0.68, 40, 30), snowM, 0, 4.35, 0, sm);
+        const coal = M(0x111111, { r: 0.4 }); [-0.22, 0.22].forEach(x => mesh(new T.SphereGeometry(0.07, 12, 8), coal, x, 0.15, 0.6, b3)); mesh(new T.ConeGeometry(0.08, 0.6, 16), M(0xff8c1a, { r: 0.5 }), 0, 0, 0.88, b3).rotation.x = Math.PI / 2;
+        for (let i = 0; i < 5; i++) mesh(new T.SphereGeometry(0.045, 8, 6), coal, (i - 2) * 0.12, -0.28 + Math.abs(i - 2) * 0.05, 0.6, b3);
+        const hat = group(sm, 0, 5, 0); mesh(new T.CylinderGeometry(0.75, 0.75, 0.07, 32), coal, 0, 0, 0, hat); mesh(new T.CylinderGeometry(0.48, 0.5, 0.85, 32), coal, 0, 0.45, 0, hat); mesh(new T.CylinderGeometry(0.51, 0.51, 0.14, 32), M(0xc81e1e), 0, 0.12, 0, hat);
+        mesh(new T.TorusGeometry(0.66, 0.15, 12, 32), M(0xc81e1e, { r: 0.8 }), 0, 3.78, 0, sm).rotation.x = Math.PI / 2; mesh(new T.BoxGeometry(0.3, 0.9, 0.12), M(0xc81e1e, { r: 0.8 }), 0.4, 3.35, 0.6, sm).rotation.z = 0.2;
+        [-1, 1].forEach(sd => { mesh(new T.CylinderGeometry(0.04, 0.06, 1.8, 6), M(0x5a3a22), sd * 1.5, 3.4, 0, sm).rotation.z = sd * -1.0; });
+        for (let i = 0; i < 3; i++) mesh(new T.SphereGeometry(0.08, 12, 8), coal, 0, 2.7 + i * 0.35, 0.9, sm);
+        ups.push(t => { const p = (t % 12) / 12, e = x => Math.max(0, Math.min(1, x)); b2.position.y = 3.0 + 6 * (1 - e((p - 0.08) / 0.15)) ** 2; b3.position.y = 4.35 + 6 * (1 - e((p - 0.25) / 0.15)) ** 2; hat.position.y = 5 + 5 * (1 - e((p - 0.45) / 0.12)) ** 2; hat.rotation.z = (1 - e((p - 0.45) / 0.12)) * 1.2; b1.scale.setScalar(0.4 + 0.6 * e(p / 0.08)); });
+        camPath = t => { cam.position.set(Math.sin(t * 0.25) * 9, 3.5, Math.cos(t * 0.25) * 9); cam.lookAt(0, 2.6, 0); }; },
+      // 6 Stockings on the mantle, firelight underneath.
+      () => { room(0x3a2416); mesh(new T.BoxGeometry(8, 4.5, 1.4), M(0x7a3a2a, { r: 0.9 }), 0, 2.25, -5.6); mesh(new T.BoxGeometry(4.2, 2.8, 0.1), M(0x0e0806), 0, 1.4, -4.86); point(0xffb36a, 5, 12, 0, 3.5, -1); mesh(new T.BoxGeometry(9, 0.35, 2), M(0x5a3a22, { r: 0.5 }), 0, 4.6, -4.6);
+        [-0.8, 0, 0.8].forEach(x => flame(x, 0.3, -4.6, 2.2, scene, x === 0)); mesh(new T.CylinderGeometry(0.18, 0.18, 3, 10), M(0x3a2414), 0, 0.25, -4.6).rotation.z = Math.PI / 2;
+        const sk = new T.Shape(); sk.moveTo(-0.45, 0); sk.lineTo(0.45, 0); sk.lineTo(0.45, -1.6); sk.quadraticCurveTo(0.45, -2.2, 1.1, -2.2); sk.quadraticCurveTo(1.5, -2.2, 1.4, -2.7); sk.lineTo(0.1, -2.7); sk.quadraticCurveTo(-0.45, -2.7, -0.45, -2.0); sk.closePath();
+        const socks = [0xc81e1e, 0x1f7a3a, 0x1e5fb8].map((col, i) => { const g = group(scene, -2.6 + i * 2.6, 4.45, -3.55); mesh(new T.ExtrudeGeometry(sk, { depth: 0.35, bevelEnabled: true, bevelSize: 0.08, bevelThickness: 0.08, bevelSegments: 3 }), M(col, { r: 0.85 }), 0, 0, 0, g); mesh(new T.BoxGeometry(1.1, 0.45, 0.55), M(0xf4f4f4, { r: 0.95 }), 0, -0.2, 0.18, g); gift(0.5, 0.5, 0.4, [0xffc83d, 0x2fa84f, 0xc81e1e][i], 0xf4f4f4, g).position.set(0, -0.2, 0.15); return g; });
+        ups.push(t => socks.forEach((g, i) => { g.rotation.z = Math.sin(t * 1.2 + i) * 0.05; }));
+        camPath = t => { cam.position.set(Math.sin(t * 0.12) * 1.5, 3.2, 7.5); cam.lookAt(0, 2.5, -4); }; },
+      // 7 Reindeer crossing a moonlit ridge.
+      () => { sky('#040d1a', '#173458', 25, 120); lights({ key: 0xa8c4ff, keyI: 1.1, keyPos: [10, 16, -20], hemi: 0.35 }); stars(1400); moon(0, 16, -80, 11); ground(0xdce8f6, 160, 0.8);
+        forest(20, 20, 55, 4, 9); const herd = [0, 1, 2].map(i => { const r = reindeer(); r.scale.setScalar(0.9 - i * 0.12); return r; });
+        ups.push(t => herd.forEach((r, i) => { const x = ((t * 1.4 + i * 3.2) % 34) - 17; r.position.set(x, 0.1 + Math.abs(Math.sin(t * 6 + i)) * 0.08, -6 + i * 0.8); r.userData.walk(t + i); }));
+        camPath = () => { cam.position.set(0, 2.2, 8); cam.lookAt(0, 3.5, -10); }; },
+      // 8 The swinging bauble on a pine bough, bokeh behind.
+      () => { sky('#0a1c12', '#0e2a1c', 30, 80); lights({ key: 0xfff4e0, keyI: 1.8, keyPos: [-5, 8, 10], hemi: 0.35 }); bokeh(60, -8, 30);
+        const bough = group(scene, 0, 6.2, 0); mesh(new T.CylinderGeometry(0.08, 0.12, 9, 8), M(0x4a3020), 0, 0, 0, bough).rotation.z = Math.PI / 2;
+        for (let i = 0; i < 160; i++) mesh(new T.ConeGeometry(0.05, 0.8, 5), M(0x1f6b3a, { r: 0.7 }), (rnd() - 0.5) * 9, (rnd() - 0.5) * 0.3, (rnd() - 0.5) * 0.4, bough).rotation.set((rnd() - 0.5) * 2, 0, Math.PI / 2 + (rnd() - 0.5) * 1.6);
+        const pend = group(bough, 0, 0, 0.1); mesh(new T.CylinderGeometry(0.01, 0.01, 2.2, 4), M(0xc9a26a, { m: 0.8, r: 0.3 }), 0, -1.1, 0, pend); mesh(new T.CylinderGeometry(0.16, 0.16, 0.25, 16), M(0xc9a26a, { m: 0.9, r: 0.25 }), 0, -2.3, 0, pend);
+        const ball = mesh(new T.SphereGeometry(1.1, 64, 48), new T.MeshPhysicalMaterial({ color: 0xb01818, metalness: 0.55, roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.05 }), 0, -3.45, 0, pend);
+        mesh(new T.TorusGeometry(1.1, 0.04, 8, 64), M(0xffc83d, { m: 0.9, r: 0.2 }), 0, -3.45, 0, pend).rotation.x = Math.PI / 2;
+        point(0xffc87a, 6, 12, 2.5, 4, 3); point(0x5aa8ff, 3, 12, -3, 2, 2);
+        ups.push(t => { pend.rotation.z = Math.sin(t * 1.4) * 0.35; ball.rotation.y = t * 0.6; });
+        camPath = t => { cam.position.set(Math.sin(t * 0.2) * 1.5, 3.2, 7.5); cam.lookAt(0, 3, 0); }; },
+      // 9 Penguin belly-sliding down an icy slope.
+      () => { sky('#7fa8d8', '#dfeaf6', 20, 90); lights({ keyI: 2.1 }); const slopeA = 0.16, slope = group(); slope.rotation.z = slopeA; const gnd = ground(0xf2f7fd, 160, 0.15); scene.remove(gnd); slope.add(gnd); forest(18, 18, 45); snowfall(900, [40, 20, 40], 0.5);
+        const ice = mesh(new T.PlaneGeometry(40, 3.2), new T.MeshPhysicalMaterial({ color: 0xcfe8fa, roughness: 0.05, metalness: 0.1, clearcoat: 1 }), 0, 0.06, 0, slope, false); ice.rotation.x = -Math.PI / 2;
+        const pg = group(slope), black = M(0x15181d, { r: 0.5 }), white = M(0xf4f4f4, { r: 0.6 }), orange = M(0xff8c1a, { r: 0.5 });
+        mesh(new T.CapsuleGeometry(0.55, 0.9, 12, 24), black, 0, 0, 0, pg).rotation.z = Math.PI / 2; mesh(new T.CapsuleGeometry(0.45, 0.8, 12, 24), white, 0, -0.14, 0, pg).rotation.z = Math.PI / 2;
+        mesh(new T.SphereGeometry(0.45, 24, 16), black, -1.0, 0.25, 0, pg); mesh(new T.ConeGeometry(0.1, 0.35, 12), orange, -1.45, 0.22, 0, pg).rotation.z = Math.PI / 2;
+        [-1, 1].forEach(sd => { mesh(new T.SphereGeometry(0.08, 10, 8), white, -1.25, 0.38, sd * 0.25, pg); mesh(new T.SphereGeometry(0.04, 8, 6), black, -1.3, 0.38, sd * 0.27, pg); mesh(new T.BoxGeometry(0.9, 0.06, 0.25), black, 0.1, 0.05, sd * 0.6, pg).rotation.y = sd * 0.3; mesh(new T.BoxGeometry(0.35, 0.06, 0.25), orange, 1.0, -0.3, sd * 0.2, pg); });
+        const spray = []; for (let i = 0; i < 30; i++) { const sp = glowSprite(0xffffff, 0.3, 0, false); slope.add(sp); spray.push({ sp, l: i / 30 }); }
+        ups.push((t, dt) => { const p = (t * 0.08) % 1, x = 13 - p * 26; pg.position.set(x, 0.6, 0); pg.rotation.x = Math.sin(t * 6) * 0.06; spray.forEach(o => { o.l = (o.l + dt * 1.5) % 1; o.sp.position.set(x + 1 + o.l * 2, 0.2 + Math.sin(o.l * Math.PI) * 0.6, (o.l - 0.5) * 1.2 * Math.sin(o.l * 9)); o.sp.material.opacity = 0.8 * (1 - o.l); }); });
+        camPath = () => { cam.position.set(0, 3, 13); cam.lookAt(0, 0.6, 0); }; },
+      // 10 Hot cocoa with marshmallows and curling steam.
+      () => { room(0x2a1a10, 0x4a2c1a); mesh(new T.CylinderGeometry(5, 5, 0.3, 64), M(0x6a4428, { r: 0.55 }), 0, 0.15, 0); lights({ key: 0xffe0b8, keyI: 1.2, keyPos: [-6, 10, 6], hemi: 0.2 }); point(0xffb36a, 8, 16, 3, 5, 4, true);
+        const red = new T.MeshPhysicalMaterial({ color: 0xb81c1c, roughness: 0.18, clearcoat: 1, side: T.DoubleSide }); lathe([[0, 0], [1.05, 0], [1.1, 0.1], [1.15, 2.2], [1.05, 2.2], [1.0, 0.25], [0, 0.25]], red, 0, 0.3, 0);
+        mesh(new T.TorusGeometry(0.55, 0.13, 16, 32, Math.PI * 1.2), red, 1.2, 1.5, 0).rotation.z = -Math.PI * 0.6;
+        mesh(new T.CircleGeometry(1.03, 48), M(0x4a2410, { r: 0.25 }), 0, 2.3, 0).rotation.x = -Math.PI / 2;
+        const mm = [[-0.4, 0.1], [0.3, -0.3], [0.15, 0.45], [-0.25, -0.45]].map(([x, z], i) => { const m = mesh(new T.BoxGeometry(0.42, 0.32, 0.42), M(0xfcf8f0, { r: 0.95 }), x, 2.38, z); m.rotation.y = i; return m; });
+        smoke(0, 2.6, 0, 0xffffff, 0.7, 1, 24, 0.12);
+        ups.push(t => mm.forEach((m, i) => { m.position.y = 2.38 + Math.sin(t * 1.4 + i) * 0.04; m.rotation.y = i + Math.sin(t * 0.5 + i) * 0.2; }));
+        camPath = t => { cam.position.set(Math.sin(t * 0.18) * 5.5, 4.2, Math.cos(t * 0.18) * 5.5); cam.lookAt(0, 1.8, 0); }; },
+      // 11 The bells: two polished bells ringing on a ribbon.
+      () => { sky('#0b2416', '#1f6b3a', 30, 80); lights({ key: 0xfff4e0, keyI: 2, keyPos: [-5, 9, 10], hemi: 0.4 }); bokeh(40, -9); point(0xffd28a, 6, 14, 3, 6, 4);
+        const gold = new T.MeshPhysicalMaterial({ color: 0xffc83d, metalness: 0.9, roughness: 0.18, clearcoat: 0.6, side: T.DoubleSide }), prof = [[0, 1.6], [0.25, 1.6], [0.45, 1.45], [0.6, 1.0], [0.75, 0.4], [1.05, 0.05], [1.1, 0], [1.0, 0], [0.7, 0.35], [0.55, 0.95], [0.4, 1.35], [0, 1.4]];
+        const bells = [-1, 1].map(sd => { const g = group(scene, sd * 0.9, 4.5, 0); lathe(prof, gold, 0, -1.6, 0, g); mesh(new T.SphereGeometry(0.2, 16, 12), M(0x8a6a2a, { m: 0.7, r: 0.3 }), 0, -1.55, 0, g); return g; });
+        const ribbon = M(0xc81e1e, { r: 0.35 }); [-1, 1].forEach(sd => mesh(new T.TorusGeometry(0.5, 0.14, 12, 32), ribbon, sd * 0.55, 4.7, 0.2).scale.set(1, 0.6, 0.5)); mesh(new T.SphereGeometry(0.22, 16, 12), ribbon, 0, 4.7, 0.25);
+        const sparks = []; for (let i = 0; i < 30; i++) { const sp = glowSprite(0xffe38a, 0.2); scene.add(sp); sparks.push({ sp, a: rnd() * 6.28, l: rnd() }); }
+        ups.push((t, dt) => { bells.forEach((g, i) => { g.rotation.z = Math.sin(t * 3.2 + i * Math.PI) * 0.45; }); sparks.forEach(o => { o.l = (o.l + dt * 0.5) % 1; const r = 1 + o.l * 4; o.sp.position.set(Math.cos(o.a) * r, 3.5 + Math.sin(o.a) * r * 0.6, 0.5); const s = 0.25 * (1 - o.l); o.sp.scale.set(s, s, 1); o.sp.material.opacity = 1 - o.l; }); });
+        camPath = t => { cam.position.set(Math.sin(t * 0.2) * 1.5, 3.5, 8); cam.lookAt(0, 3.4, 0); }; },
+      // 12 Present, unwrapped: the lid lifts, light spills out, confetti bursts.
+      () => { room(0x14202e, 0x2a3a52); lights({ key: 0xdfe8ff, keyI: 1.4, hemi: 0.3 }); const box = group(); mesh(new T.BoxGeometry(2.4, 2, 2.4), M(0x1e5fb8, { r: 0.4 }), 0, 1, 0, box); const rb = M(0xffc83d, { r: 0.25, m: 0.5 }); mesh(new T.BoxGeometry(2.42, 2.01, 0.35), rb, 0, 1, 0, box); mesh(new T.BoxGeometry(0.35, 2.01, 2.42), rb, 0, 1, 0, box);
+        const lid = group(scene, 0, 2, 0); mesh(new T.BoxGeometry(2.6, 0.45, 2.6), M(0x2a72d4, { r: 0.4 }), 0, 0.22, 0, lid); mesh(new T.BoxGeometry(2.62, 0.46, 0.36), rb, 0, 0.22, 0, lid); mesh(new T.BoxGeometry(0.36, 0.46, 2.62), rb, 0, 0.22, 0, lid); [-1, 1].forEach(sd => { mesh(new T.TorusGeometry(0.4, 0.1, 10, 24), rb, sd * 0.35, 0.65, 0, lid).rotation.z = sd * 0.6; });
+        const glowL = point(0xffe6a0, 0, 12, 0, 2.6, 0); const beam = mesh(new T.CylinderGeometry(0.9, 1.15, 5, 32, 1, true), new T.MeshBasicMaterial({ color: 0xffe6a0, transparent: true, opacity: 0, depthWrite: false, side: T.DoubleSide, blending: T.AdditiveBlending }), 0, 4.5, 0, scene, false);
+        const conf = [], cols = [0xffc83d, 0x2fa84f, 0xc81e1e, 0x4fa8ff, 0xf4f4f4]; for (let i = 0; i < 120; i++) { const m = mesh(new T.PlaneGeometry(0.12, 0.2), new T.MeshStandardMaterial({ color: cols[i % 5], side: T.DoubleSide, roughness: 0.4, metalness: 0.3 }), 0, -5, 0, scene, false); conf.push({ m, v: new T.Vector3((rnd() - 0.5) * 5, 5 + rnd() * 5, (rnd() - 0.5) * 5), r: rnd() * 10 }); }
+        ups.push((t, dt) => { const p = (t % 9) / 9, o = Math.max(0, Math.min(1, (p - 0.2) / 0.12)); lid.position.set(o * 2.2, 2 + o * 2.6 - o * o * 1.6, 0); lid.rotation.z = -o * 0.9; glowL.intensity = o * 10; beam.material.opacity = o * 0.22 * (p < 0.85 ? 1 : (1 - p) / 0.15);
+          conf.forEach(c => { if (p < 0.3) { c.m.position.set(0, -5, 0); c.pos = null; return; } if (!c.pos) { c.pos = new T.Vector3(0, 2, 0); c.vel = c.v.clone(); } c.vel.y -= dt * 6; c.vel.multiplyScalar(0.99); c.pos.addScaledVector(c.vel, dt); if (c.pos.y < 0.05) { c.pos.y = 0.05; c.vel.set(0, 0, 0); } c.m.position.copy(c.pos); c.m.rotation.set(t * c.r, t * c.r * 0.7, 0); }); });
+        camPath = t => { cam.position.set(Math.sin(t * 0.2) * 7, 4.5, Math.cos(t * 0.2) * 7); cam.lookAt(0, 2, 0); }; },
+      // 13 Lights over the cabin: an aurora rippling above a snowed-in hut.
+      () => { sky('#020a14', '#0c2236', 30, 120); lights({ key: 0x9fc4ff, keyI: 0.7, keyPos: [-10, 14, -12], hemi: 0.3 }); stars(1600); ground(0xdce8f6); forest(50, 9, 50, 4, 9);
+        const au = new T.ShaderMaterial({ transparent: true, depthWrite: false, blending: T.AdditiveBlending, side: T.DoubleSide, fog: false, uniforms: { t: { value: 0 } },
+          vertexShader: 'varying vec2 vUv; uniform float t; void main(){ vUv=uv; vec3 p=position; p.z += sin(p.x*0.08+t*0.6)*6.0 + sin(p.x*0.21+t*0.9)*2.0; p.y += sin(p.x*0.05+t*0.4)*2.0; gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.0);} ',
+          fragmentShader: 'varying vec2 vUv; uniform float t; void main(){ float band = smoothstep(0.0,0.35,vUv.y)*smoothstep(1.0,0.4,vUv.y); float stripes = 0.6+0.4*sin(vUv.x*80.0+t*2.0)*sin(vUv.x*23.0-t); vec3 col = mix(vec3(0.15,0.95,0.55), vec3(0.25,0.75,1.0), vUv.y); gl_FragColor = vec4(col, band*stripes*0.55); }' });
+        [0, 1].forEach(k => { mesh(new T.PlaneGeometry(160, 22, 160, 1), au, 0, 24 + k * 6, -60 - k * 15, scene, false).rotation.x = 0.25; }); ups.push(t => { au.uniforms.t.value = t; });
+        const cab = group(scene, 0, 0, -2), log = M(0x5a3a22, { r: 0.85 }); for (let i = 0; i < 7; i++) { [1.8, -1.8].forEach(z => mesh(new T.CylinderGeometry(0.22, 0.22, 5, 10), log, 0, 0.25 + i * 0.42, z, cab).rotation.z = Math.PI / 2); [2.3, -2.3].forEach(x => mesh(new T.CylinderGeometry(0.22, 0.22, 3.8, 10), log, x, 0.45 + i * 0.42, 0, cab).rotation.x = Math.PI / 2); }
+        const roof = mesh(new T.CylinderGeometry(0.01, 3.3, 2.2, 4, 1), M(0xeef4fc, { r: 0.9, flat: true }), 0, 4.1, 0, cab); roof.rotation.y = Math.PI / 4; roof.scale.set(1.25, 1, 0.95);
+        mesh(new T.PlaneGeometry(0.9, 0.8), new T.MeshBasicMaterial({ color: 0xffc860 }), 0.8, 1.6, 2.03, cab, false); point(0xffb347, 4, 10, 0.8, 1.6, 0.8); mesh(new T.BoxGeometry(0.6, 1.4, 0.6), M(0x6a4a3a), -1.2, 4.4, 0, cab); smoke(-1.2, 5.1, -2, 0xc8d4e4, 0.5, 1.4, 30);
+        camPath = t => { cam.position.set(Math.sin(t * 0.07) * 4, 2.4, 13); cam.lookAt(0, 5, -10); }; },
+      // 14 The toy train circling the tree.
+      () => { room(0x2a1a10); lights({ key: 0xffe8c8, keyI: 1, hemi: 0.25 }); point(0xffb36a, 6, 20, 4, 6, 6, true); const tree = pine(0, 0, 7, scene, false); for (let i = 0; i < 40; i++) { const a = rnd() * 6.28, h = 1 + rnd() * 4.8, r = (7 - h) * 0.33, col = [0xffc83d, 0xc81e1e, 0x4fa8ff, 0x58d68d][i % 4]; mesh(new T.SphereGeometry(0.1, 10, 8), M(col, { e: col, ei: 1.5 }), Math.cos(a) * r, h + 0.8, Math.sin(a) * r, tree); }
+        const R = 3.6; [R, R + 0.5].forEach(r => { mesh(new T.TorusGeometry(r, 0.05, 6, 96), M(0x9a9a9a, { m: 0.8, r: 0.3 }), 0, 0.06, 0).rotation.x = Math.PI / 2; });
+        const cars = [0xc81e1e, 0x1f7a3a, 0x1e5fb8, 0xffc83d].map((col, k) => { const g = group(); mesh(new T.BoxGeometry(0.9, 0.5, 0.55), M(col, { r: 0.35, m: 0.2 }), 0, 0.45, 0, g); [-0.3, 0.3].forEach(x => [-0.3, 0.3].forEach(z => { mesh(new T.CylinderGeometry(0.15, 0.15, 0.06, 16), M(0x1a1a1a, { m: 0.5 }), x, 0.17, z, g).rotation.x = Math.PI / 2; }));
+          if (!k) { mesh(new T.CylinderGeometry(0.25, 0.25, 0.9, 16), M(col, { r: 0.35, m: 0.2 }), 0.15, 0.6, 0, g).rotation.z = Math.PI / 2; mesh(new T.CylinderGeometry(0.1, 0.14, 0.4, 12), M(0x1a1a1a), 0.4, 1.0, 0, g); mesh(new T.BoxGeometry(0.4, 0.5, 0.55), M(0x1a1a1a), -0.3, 0.95, 0, g); } else gift(0.4, 0.35, 0.35, [0xffc83d, 0xc81e1e, 0x2fa84f][k % 3], 0xf4f4f4, g).position.set(0, 0.7, 0); return g; });
+        const puffs = []; for (let i = 0; i < 18; i++) { const sp = glowSprite(0xffffff, 0.5, 0, false); scene.add(sp); puffs.push({ sp, l: i / 18 }); }
+        ups.push((t, dt) => { cars.forEach((g, k) => { const a = -t * 0.5 + k * 0.3, r = R + 0.25; g.position.set(Math.cos(a) * r, 0, Math.sin(a) * r); g.rotation.y = -a; }); const hp = cars[0].position; puffs.forEach(o => { o.l = (o.l + dt * 0.6) % 1; if (o.l < dt * 0.6 || !o.o) o.o = hp.clone(); o.sp.position.set(o.o.x, 1.3 + o.l * 2, o.o.z); const s = 0.3 + o.l * 0.9; o.sp.scale.set(s, s, 1); o.sp.material.opacity = 0.6 * (1 - o.l); }); });
+        camPath = t => { cam.position.set(Math.sin(t * 0.1) * 12, 5.5, Math.cos(t * 0.1) * 12); cam.lookAt(0, 2.2, 0); }; },
+      // 15 Skating on the pond: a skater carving figure-eights on mirrored ice.
+      () => { sky('#2b5a8e', '#c4d8ee', 20, 90); lights({ keyI: 2 }); ground(); forest(40, 15, 45); snowfall(900, [40, 20, 40], 0.4);
+        mesh(new T.CircleGeometry(9, 64), new T.MeshPhysicalMaterial({ color: 0xbfe0f4, roughness: 0.06, metalness: 0.2, clearcoat: 1 }), 0, 0.9, 0, scene, false).rotation.x = -Math.PI / 2;
+        const sk = figure(0x1e5fb8, scene, 0, 0, 0.9, 0xc81e1e); const trail = []; for (let i = 0; i < 80; i++) { const d = mesh(new T.CircleGeometry(0.05, 6), new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.6 }), 0, 0.92, 0, scene, false); d.rotation.x = -Math.PI / 2; trail.push(d); }
+        ups.push(t => { const a = t * 0.6, x = Math.sin(a) * 5, z = Math.sin(2 * a) * 2.5, dx = Math.cos(a) * 5, dz = Math.cos(2 * a) * 5; sk.position.set(x, 0.9, z); sk.rotation.y = Math.atan2(dx, dz); sk.rotation.z = -Math.cos(2 * a) * 0.18; trail.forEach((d, i) => { const b = a - i * 0.03; d.position.set(Math.sin(b) * 5, 0.92, Math.sin(2 * b) * 2.5); d.material.opacity = 0.6 * (1 - i / 80); }); });
+        camPath = t => { cam.position.set(Math.sin(t * 0.08) * 12, 5.5, Math.cos(t * 0.08) * 12); cam.lookAt(0, 1.6, 0); }; },
+      // 16 Lighting the tree: bulbs come on from the bottom up, then the star.
+      () => { room(0x1a1410, 0x3e2616); lights({ key: 0xffe8c8, keyI: 0.5, hemi: 0.2 }); const tree = pine(0, 0, 9, scene, false); tree.rotation.y = 0; const bulbs = [];
+        for (let i = 0; i < 90; i++) { const h = 1.4 + (i / 90) * 6.8, a = i * 2.4, r = (9 - h) * 0.36 + 0.05, col = [0xffc83d, 0xff3020, 0x4fa8ff, 0x58d68d][i % 4]; const b = mesh(new T.SphereGeometry(0.09, 10, 8), M(col, { e: col, ei: 0 }), Math.cos(a) * r, h, Math.sin(a) * r, tree, false); b.userData.h = h; bulbs.push(b); }
+        const st = star(0.6); st.position.set(0, 9.1, 0); tree.add(st); const stL = point(0xffe08a, 0, 14, 0, 9, 0.5); for (let i = 0; i < 4; i++) gift(1, 0.8, 1, [0xc81e1e, 0x1e5fb8, 0x2fa84f, 0xffc83d][i], 0xf4f4f4).position.set(Math.cos(i * 1.6) * 2, 0, Math.sin(i * 1.6) * 2 + 1);
+        const lamp = point(0xffb36a, 4, 18, 0, 3, 3);
+        ups.push(t => { const p = (t % 12) / 9; bulbs.forEach((b, i) => { const on = (b.userData.h - 1.4) / 6.8 < p; b.material.emissiveIntensity = on ? 1.4 + 0.6 * Math.sin(t * 3 + i) : 0; }); const sOn = p > 1 ? 1 : 0; st.material.emissiveIntensity = 0.2 + sOn * 3; stL.intensity = sOn * 6; st.rotation.y = t * 0.8; lamp.intensity = 1.5 + Math.min(1, p) * 3; });
+        camPath = t => { cam.position.set(Math.sin(t * 0.12) * 11, 5, Math.cos(t * 0.12) * 11); cam.lookAt(0, 4.2, 0); }; },
+      // 17 Snow globe: a glass dome with a tiny village, shaken every few seconds.
+      () => { room(0x14202e, 0x2a3a52); lights({ key: 0xdfe8ff, keyI: 1.5, hemi: 0.4 }); point(0xffd28a, 5, 14, 3, 5, 4);
+        const gl = group(); lathe([[0, 0], [2.4, 0], [2.6, 0.2], [2.4, 1.3], [2.1, 1.4], [0, 1.4]], M(0x5a3a22, { r: 0.45 }), 0, 0, 0, gl); const inside = group(gl, 0, 1.4, 0);
+        mesh(new T.CylinderGeometry(2.0, 2.0, 0.3, 48), M(0xf4f8ff, { r: 0.9 }), 0, 0.15, 0, inside); pine(-0.8, -0.2, 1.8, inside); pine(0.9, 0.3, 1.4, inside); const hs = group(inside, 0.2, 0.3, -0.6); mesh(new T.BoxGeometry(0.8, 0.6, 0.6), M(0xc81e1e), 0, 0.3, 0, hs); mesh(new T.ConeGeometry(0.62, 0.45, 4), M(0xf4f8ff), 0, 0.82, 0, hs).rotation.y = Math.PI / 4; mesh(new T.PlaneGeometry(0.2, 0.2), new T.MeshBasicMaterial({ color: 0xffc860 }), 0, 0.3, 0.31, hs, false);
+        mesh(new T.SphereGeometry(2.3, 64, 48), new T.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.02, metalness: 0, transparent: true, opacity: 0.18, clearcoat: 1, clearcoatRoughness: 0 }), 0, 3.0, 0, gl, false);
+        const n = 300, g = new T.BufferGeometry(), pos = new Float32Array(n * 3), vel = new Float32Array(n * 3); g.setAttribute('position', new T.BufferAttribute(pos, 3)); const flakes = new T.Points(g, new T.PointsMaterial({ size: 0.12, map: SOFT, transparent: true, depthWrite: false })); flakes.position.y = 3; gl.add(flakes);
+        for (let i = 0; i < n; i++) { pos[i * 3] = (rnd() - 0.5) * 2.5; pos[i * 3 + 1] = -1.4; pos[i * 3 + 2] = (rnd() - 0.5) * 2.5; }
+        let last = -10; ups.push((t, dt) => { const k = Math.floor(t / 7); if (k !== last) { last = k; for (let i = 0; i < n; i++) { vel[i * 3] = (rnd() - 0.5) * 3; vel[i * 3 + 1] = 2 + rnd() * 4; vel[i * 3 + 2] = (rnd() - 0.5) * 3; } }
+          const shake = Math.max(0, 1 - (t % 7) * 2); gl.position.x = Math.sin(t * 40) * 0.12 * shake; gl.rotation.z = Math.sin(t * 30) * 0.05 * shake;
+          for (let i = 0; i < n; i++) { const j = i * 3; vel[j + 1] -= dt * 2.2; vel[j] *= 0.985; vel[j + 2] *= 0.985; vel[j + 1] *= 0.985; if (vel[j + 1] < -0.35) vel[j + 1] = -0.35; pos[j] += vel[j] * dt + Math.sin(t + i) * dt * 0.1; pos[j + 1] += vel[j + 1] * dt; pos[j + 2] += vel[j + 2] * dt; const r = Math.hypot(pos[j], pos[j + 1], pos[j + 2]); if (r > 2.1) { pos[j] *= 2.1 / r; pos[j + 1] *= 2.1 / r; pos[j + 2] *= 2.1 / r; } if (pos[j + 1] < -1.25) { pos[j + 1] = -1.25; vel[j] = vel[j + 2] = 0; } } g.attributes.position.needsUpdate = true; });
+        camPath = t => { cam.position.set(Math.sin(t * 0.15) * 8, 4.5, Math.cos(t * 0.15) * 8); cam.lookAt(0, 2.6, 0); }; },
+      // 18 Polar bear in a scarf, lumbering across the ice.
+      () => { sky('#1c3a66', '#c4d8ee', 20, 90); lights({ keyI: 2 }); ground(0xf2f7fd); snowfall(1400); for (let i = 0; i < 8; i++) mesh(new T.DodecahedronGeometry(1 + rnd() * 2, 0), M(0xdcecf8, { r: 0.3, flat: true }), (rnd() - 0.5) * 40, 0.3, -10 - rnd() * 20).scale.y = 0.6;
+        const bear = group(), fur = M(0xf8f6f0, { r: 0.95 }), dark = M(0x15181d, { r: 0.4 });
+        mesh(new T.CapsuleGeometry(1.0, 1.8, 12, 24), fur, 0, 1.6, 0, bear).rotation.z = Math.PI / 2; mesh(new T.SphereGeometry(0.75, 32, 24), fur, 1.75, 2.1, 0, bear); mesh(new T.CapsuleGeometry(0.32, 0.35, 8, 16), fur, 2.35, 1.95, 0, bear).rotation.z = Math.PI / 2;
+        mesh(new T.SphereGeometry(0.12, 12, 8), dark, 2.72, 2.0, 0, bear); [-1, 1].forEach(sd => { mesh(new T.SphereGeometry(0.07, 10, 8), dark, 2.15, 2.35, sd * 0.35, bear); mesh(new T.SphereGeometry(0.2, 16, 12), fur, 1.55, 2.75, sd * 0.45, bear); });
+        const legs = [[-0.9, -0.5], [-0.9, 0.5], [0.9, -0.5], [0.9, 0.5]].map(([x, z]) => { const l = group(bear, x, 1.2, z); mesh(new T.CapsuleGeometry(0.33, 0.7, 8, 16), fur, 0, -0.55, 0, l); return l; });
+        const scarf = M(0xc81e1e, { r: 0.85 }); const sc = mesh(new T.TorusGeometry(0.62, 0.2, 12, 32), scarf, 1.4, 2.05, 0, bear); sc.rotation.y = Math.PI / 2; sc.rotation.x = 0.3; const tail = mesh(new T.BoxGeometry(0.35, 1.2, 0.12), scarf, 1.2, 1.4, 0.7, bear);
+        for (let i = 0; i < 3; i++) mesh(new T.BoxGeometry(0.36, 0.08, 0.13), M(0x2fa84f), 1.2, 1.1 + i * 0.3, 0.72, bear);
+        ups.push(t => { const x = ((t * 0.8) % 30) - 15; bear.position.set(x, Math.abs(Math.sin(t * 2.4)) * 0.06, 0); legs.forEach((l, i) => { l.rotation.z = Math.sin(t * 2.4 + (i % 2 ? Math.PI : 0) + (i > 1 ? Math.PI / 2 : 0)) * 0.35; }); tail.rotation.z = Math.sin(t * 2.4) * 0.25; });
+        camPath = t => { const x = ((t * 0.8) % 30) - 15; cam.position.set(x * 0.6 + 2, 3.5, 11); cam.lookAt(x * 0.8, 1.6, 0); }; },
+      // 19 The workshop: a hammer tapping a toy into shape, sparks flying, lamp swinging.
+      () => { room(0x3a2416); lights({ key: 0xffe0b8, keyI: 0.5, hemi: 0.2 }); const lampG = group(scene, 0, 7.5, 0); mesh(new T.CylinderGeometry(0.01, 0.01, 2.5, 4), M(0x1a1a1a), 0, -1.25, 0, lampG); mesh(new T.ConeGeometry(0.7, 0.6, 24, 1, true), M(0x2a5a3a, { side: T.DoubleSide }), 0, -2.6, 0, lampG); const lamp = new T.PointLight(0xffd090, 12, 16, 2); lamp.castShadow = true; lamp.position.set(0, -2.8, 0); lampG.add(lamp);
+        mesh(new T.BoxGeometry(8, 0.35, 3), M(0x7a4a2a, { r: 0.6 }), 0, 2.2, 0); [-3.5, 3.5].forEach(x => mesh(new T.BoxGeometry(0.3, 2.2, 2.6), M(0x5a3a22), x, 1.1, 0));
+        const toy = group(scene, -0.3, 2.4, 0.3); mesh(new T.BoxGeometry(1.4, 0.6, 0.8), M(0xc81e1e, { r: 0.35 }), 0, 0.35, 0, toy); mesh(new T.BoxGeometry(0.6, 0.5, 0.75), M(0xc81e1e, { r: 0.35 }), -0.3, 0.85, 0, toy); [-0.45, 0.45].forEach(x => [-0.42, 0.42].forEach(z => { mesh(new T.CylinderGeometry(0.2, 0.2, 0.12, 16), M(0x1a1a1a), x, 0.08, z, toy).rotation.x = Math.PI / 2; }));
+        const ham = group(scene, 2.4, 3.0, 0.3); mesh(new T.CylinderGeometry(0.07, 0.08, 2, 10), M(0x8a5a2a), -1, 0, 0, ham).rotation.z = Math.PI / 2; mesh(new T.BoxGeometry(0.35, 0.7, 0.35), M(0x7a7a7a, { m: 0.85, r: 0.3 }), -2, 0, 0, ham);
+        const elf = figure(0x1f7a3a, scene, 3.6, 0.6, 1.2, 0x1f7a3a);
+        const sparks = []; for (let i = 0; i < 24; i++) { const sp = glowSprite(0xffc83d, 0.2); scene.add(sp); sparks.push({ sp, v: new T.Vector3((rnd() - 0.5) * 3, 2 + rnd() * 3, (rnd() - 0.5) * 3), p: new T.Vector3(), life: 0 }); }
+        let lastHit = 0; ups.push((t, dt) => { const c = (t * 1.3) % 1; ham.rotation.z = c < 0.7 ? -(c / 0.7) * 0.9 : -0.9 * (1 - (c - 0.7) / 0.3); if (c > 0.95 && t - lastHit > 0.5) { lastHit = t; sparks.forEach(s => { s.p.set(-0.1, 3.1, 0.3); s.life = 1; }); }
+          sparks.forEach(s => { s.sp.visible = s.life > 0; if (!s.life) return; s.life = Math.max(0, s.life - dt * 1.8); s.p.addScaledVector(s.v, dt); s.p.y -= dt * 2; s.sp.position.copy(s.p); const z = 0.12 * s.life; s.sp.scale.set(z, z, 1); }); lampG.rotation.z = Math.sin(t * 0.9) * 0.12; elf.rotation.y = -0.6 + Math.sin(t * 2) * 0.1; });
+        camPath = t => { cam.position.set(Math.sin(t * 0.12) * 3, 4.6, 9); cam.lookAt(0, 2.6, 0); }; },
+      // 20 Carollers under a lantern, notes drifting up into the snow.
+      () => { sky('#06142a', '#2b4f7e', 15, 70); lights({ key: 0xa8c4ff, keyI: 0.7, hemi: 0.35 }); stars(); ground(); forest(40, 9, 40); snowfall(1500);
+        const post = group(scene, -3, 0, 0); mesh(new T.CylinderGeometry(0.1, 0.14, 4.5, 10), M(0x1a1a1a, { m: 0.6, r: 0.4 }), 0, 2.25, 0, post); mesh(new T.BoxGeometry(0.6, 0.8, 0.6), new T.MeshStandardMaterial({ color: 0xffe0a0, emissive: 0xffc060, emissiveIntensity: 2 }), 0, 4.8, 0, post); point(0xffb347, 10, 14, -3, 4.8, 0.4, true);
+        const singers = [0x1e5fb8, 0x1f7a3a, 0xc81e1e].map((c, i) => { const f = figure(c, scene, -0.5 + i * 1.6, 0.3 - Math.abs(i - 1) * 0.5, 1.1, 0xf4f4f4); mesh(new T.BoxGeometry(0.5, 0.65, 0.05), M(0xf4eedc), 0, 1.5, 0.5, f).rotation.x = -0.4; return f; });
+        const notes = []; for (let i = 0; i < 14; i++) notes.push({ sp: textSprite(i % 2 ? '♪' : '♫', '#ffd23d', 0.7), l: i / 14, x: (rnd() - 0.3) * 4 });
+        ups.push((t, dt) => { singers.forEach((f, i) => { f.rotation.z = Math.sin(t * 1.6 + i) * 0.05; f.userData.head.position.y = 2.05 + Math.abs(Math.sin(t * 3 + i)) * 0.04; }); notes.forEach(n => { n.l = (n.l + dt * 0.12) % 1; n.sp.position.set(n.x + Math.sin(n.l * 8) * 0.5, 2.6 + n.l * 6, 0.3); n.sp.material.opacity = Math.sin(n.l * Math.PI); }); });
+        camPath = t => { cam.position.set(Math.sin(t * 0.1) * 2, 3, 10); cam.lookAt(0, 2.4, 0); }; },
+      // 21 By the fire: logs crackling, embers rising, firelight dancing on the room.
+      () => { room(0x3a2416); mesh(new T.BoxGeometry(8, 6, 1.6), M(0x6a5a50, { r: 0.95 }), 0, 3, -5.8); mesh(new T.BoxGeometry(4.4, 3.2, 0.1), M(0x0e0806), 0, 1.6, -4.96); mesh(new T.BoxGeometry(9, 0.4, 2.2), M(0x5a3a22), 0, 6.1, -4.6);
+        const logM = M(0x3a2414, { r: 0.9 }); [[-0.4, 0.3, 0.3], [0.4, 0.3, -0.3], [0, 0.65, 0]].forEach(([x, y, r]) => { const l = mesh(new T.CylinderGeometry(0.25, 0.28, 2.6, 12), logM, x, y, -4.6); l.rotation.z = Math.PI / 2; l.rotation.y = r; });
+        mesh(new T.PlaneGeometry(2.4, 0.3), new T.MeshBasicMaterial({ color: 0xff6a1a }), 0, 0.55, -4.3, scene, false);
+        [-1, -0.4, 0.3, 0.9].forEach((x, i) => flame(x, 0.6, -4.5, 2.6 + (i % 2) * 0.6, scene, false)); const fireL = point(0xff8c3a, 14, 22, 0, 1.6, -3.2, true);
+        const em = []; for (let i = 0; i < 40; i++) { const sp = glowSprite(0xffb040, 0.12); scene.add(sp); em.push({ sp, l: rnd(), x: (rnd() - 0.5) * 2 }); }
+        const chair = group(scene, 4, 0, 1.5); chair.rotation.y = -0.8; const leather = M(0x6a1a14, { r: 0.5 }); mesh(new T.BoxGeometry(2.2, 0.8, 2), leather, 0, 0.8, 0, chair); mesh(new T.BoxGeometry(2.2, 2.2, 0.5), leather, 0, 1.9, -0.8, chair); [-1, 1].forEach(sd => mesh(new T.BoxGeometry(0.4, 1.3, 2), leather, sd * 1.15, 1.2, 0, chair));
+        ups.push((t, dt) => { fireL.intensity = 12 + Math.sin(t * 13) * 2 + Math.sin(t * 21) * 1.5; em.forEach(o => { o.l = (o.l + dt * 0.3) % 1; o.sp.position.set(o.x + Math.sin(o.l * 9 + t) * 0.3, 0.8 + o.l * 4, -4.5 + o.l * 0.5); const s = 0.12 * (1 - o.l); o.sp.scale.set(s, s, 1); o.sp.material.opacity = 1 - o.l; }); });
+        camPath = t => { cam.position.set(Math.sin(t * 0.1) * 2 - 1, 3, 6); cam.lookAt(0, 2, -4); }; },
+      // 22 Star biscuits: a tray of star biscuits turning golden in the warm oven light.
+      () => { room(0x2a3a3a, 0x5a4a3a); lights({ key: 0xfff0dc, keyI: 0.8, hemi: 0.3 }); const oven = group(scene, 0, 0, -3); mesh(new T.BoxGeometry(5, 5, 3), M(0x2e3236, { m: 0.6, r: 0.35 }), 0, 2.5, 0, oven); mesh(new T.BoxGeometry(3.6, 2.4, 0.1), new T.MeshStandardMaterial({ color: 0x120a04, emissive: 0xff7a1a, emissiveIntensity: 0.12, roughness: 0.05, metalness: 0.4 }), 0, 2.2, 1.52, oven);
+        [-1.5, -0.5, 0.5, 1.5].forEach(x => { mesh(new T.CylinderGeometry(0.18, 0.18, 0.2, 20), M(0xb0b0b0, { m: 0.9, r: 0.25 }), x, 4.4, 1.55, oven).rotation.x = Math.PI / 2; }); mesh(new T.CylinderGeometry(0.06, 0.06, 3.2, 10), M(0xc0c0c0, { m: 0.9, r: 0.2 }), 0, 3.6, 1.75, oven).rotation.z = Math.PI / 2;
+        const ovenL = point(0xff8c3a, 6, 8, 0, 1.6, 1.2); const trayG = group(scene, 0, 1.0, 0.6); mesh(new T.BoxGeometry(3.2, 0.06, 1.8), M(0x9a9a9a, { m: 0.8, r: 0.35 }), 0, 0, 0, trayG); mesh(new T.BoxGeometry(5, 1, 2.4), M(0x6a4428, { r: 0.6 }), 0, -0.5, 0, trayG);
+        const bis = []; for (let i = 0; i < 6; i++) { const s = star(0.32, 0xd8a060, 0); s.position.set(-1.1 + (i % 3) * 1.1, 0.1, -0.4 + Math.floor(i / 3) * 0.8); s.rotation.x = -Math.PI / 2; trayG.add(s); bis.push(s); }
+        const steam = []; for (let i = 0; i < 20; i++) { const sp = glowSprite(0xffffff, 0.5, 0, false); scene.add(sp); steam.push({ sp, l: i / 20, x: (rnd() - 0.5) * 3 }); }
+        ups.push((t, dt) => { const p = Math.min(1, (t % 14) / 10); ovenL.intensity = 5 + Math.sin(t * 3) * 0.5; const col = new T.Color(0xe8c890).lerp(new T.Color(0xb86a2a), p); bis.forEach((b, i) => { b.material.color.copy(col); b.rotation.z = i * 0.6 + Math.sin(t * 0.4 + i) * 0.05; }); steam.forEach(o => { o.l = (o.l + dt * 0.25) % 1; o.sp.position.set(o.x + Math.sin(o.l * 5) * 0.2, 1.2 + o.l * 2.5, 0.6); o.sp.material.opacity = 0.25 * Math.sin(o.l * Math.PI) * p; }); });
+        camPath = t => { cam.position.set(Math.sin(t * 0.1) * 2, 4, 6.5); cam.lookAt(0, 1.4, 0); }; },
+      // 23 Loading the sleigh: parcels arc through the air and stack up.
+      () => { sky('#06142a', '#2b4f7e', 15, 70); lights({ key: 0xa8c4ff, keyI: 0.9, hemi: 0.4 }); stars(); ground(); forest(40, 10, 40); snowfall(1200); point(0xffc070, 8, 20, 4, 4, 4, true);
+        const sl = group(scene, -1, 0, 0), red = new T.MeshPhysicalMaterial({ color: 0xb81c1c, roughness: 0.3, clearcoat: 1 }), gold = M(0xffc83d, { m: 0.9, r: 0.25 });
+        const prof = new T.Shape(); prof.moveTo(-2.5, 0.8); prof.lineTo(1.8, 0.8); prof.quadraticCurveTo(2.6, 0.8, 2.8, 2.2); prof.lineTo(3.1, 2.4); prof.quadraticCurveTo(3.2, 0.4, 2.0, 0.4); prof.lineTo(-2.3, 0.4); prof.quadraticCurveTo(-2.8, 0.4, -2.8, 1.6); prof.lineTo(-2.5, 1.8); prof.closePath();
+        mesh(new T.ExtrudeGeometry(prof, { depth: 2, bevelEnabled: true, bevelSize: 0.08, bevelThickness: 0.08, bevelSegments: 3 }), red, 0, 0, -1, sl);
+        [-1.05, 1.05].forEach(z => { mesh(new T.TorusGeometry(0.35, 0.06, 8, 24, Math.PI), gold, 2.7, 0.35, z, sl).rotation.z = -Math.PI / 2; mesh(new T.CylinderGeometry(0.06, 0.06, 5.4, 8), gold, 0, 0.0, z, sl).rotation.z = Math.PI / 2; [-1.6, 1.4].forEach(x => mesh(new T.CylinderGeometry(0.05, 0.05, 0.45, 8), gold, x, 0.22, z, sl)); });
+        const slots = [[-1.6, 0.9, -0.5], [-0.6, 0.9, 0.4], [0.4, 0.9, -0.4], [1.3, 0.9, 0.3], [-1.1, 1.8, 0], [0.2, 1.8, 0.1], [-0.4, 2.6, -0.1]], cols = [0x1f7a3a, 0x1e5fb8, 0xffc83d, 0xc81e1e, 0x2fa84f, 0x4fa8ff, 0xc81e1e];
+        const parcels = slots.map((s, i) => gift(0.9, 0.85, 0.9, cols[i], i % 2 ? 0xffc83d : 0xf4f4f4, sl)); mesh(new T.SphereGeometry(1.2, 24, 18), M(0x8a6a3a, { r: 0.95 }), -2.0, 1.6, 0, sl).scale.set(0.9, 1.1, 0.9);
+        const elf = figure(0x1f7a3a, scene, 5.5, 0.5, 1.1, 0x1f7a3a);
+        ups.push(t => { const n = slots.length, cyc = (t / 1.6) % (n + 2), k = Math.floor(cyc), f = cyc - k; parcels.forEach((g, i) => { const [x, y, z] = slots[i]; if (i < k) { g.visible = true; g.position.set(x, y, z); g.rotation.set(0, 0, 0); } else if (i === k) { const sx = 6.3, sy = 1.8; g.visible = true; g.position.set(sx + (x - sx) * f, sy + (y - sy) * f + Math.sin(f * Math.PI) * 3, z * f); g.rotation.set(f * 3, f * 2, 0); } else g.visible = false; }); elf.rotation.y = -1.2 + (f < 0.3 ? -0.3 : 0); });
+        camPath = t => { cam.position.set(Math.sin(t * 0.1) * 3 + 1, 4, 11); cam.lookAt(1, 1.6, 0); }; },
+      // 24 Christmas Eve: Santa climbing down the chimney of a snowed-in house.
+      () => { sky('#030a16', '#14284a', 25, 110); lights({ key: 0x9fbfff, keyI: 0.8, keyPos: [-10, 18, 6], hemi: 0.3 }); stars(1600); moon(18, 22, -50, 4); ground(); forest(40, 12, 50); snowfall(1300);
+        renderer.localClippingEnabled = true; const rim = 8.35 - 0.0;
+        const house = group(scene, 0, 0, -2); mesh(new T.BoxGeometry(8, 4.5, 6), M(0x2a3a52, { r: 0.8 }), 0, 2.25, 0, house); const roof = mesh(new T.CylinderGeometry(0.01, 6.2, 3, 4, 1), M(0xeef4fc, { r: 0.9, flat: true }), 0, 6, 0, house); roof.rotation.y = Math.PI / 4; roof.scale.set(1, 1, 0.75);
+        [-2.2, 2.2].forEach(x => { mesh(new T.PlaneGeometry(1.3, 1.2), new T.MeshBasicMaterial({ color: 0xffc860 }), x, 2.2, 3.01, house, false); point(0xffb347, 3, 8, x, 2.2, 2.2); }); mesh(new T.PlaneGeometry(1.2, 2.2), M(0x5a3a22), 0, 1.1, 3.02, house, false);
+        mesh(new T.BoxGeometry(1.2, 2.6, 1.2), M(0x7a3a2a, { r: 0.9 }), 2, 7, 0, house); mesh(new T.BoxGeometry(1.45, 0.3, 1.45), M(0xeef4fc), 2, rim, 0, house);
+        const clip = new T.Plane(new T.Vector3(0, 1, 0), -rim); const cm = (c, o = {}) => { const m = M(c, o); m.clippingPlanes = [clip]; return m; };
+        const santa = group(house, 2, rim, 0); mesh(new T.CylinderGeometry(0.45, 0.5, 1, 16), cm(0xc81e1e, { r: 0.7 }), 0, 0.5, 0, santa); mesh(new T.CylinderGeometry(0.52, 0.52, 0.15, 16), cm(0x1a1a1a), 0, 0.3, 0, santa); mesh(new T.SphereGeometry(0.32, 20, 14), cm(0xf0c8a0), 0, 1.25, 0, santa); mesh(new T.SphereGeometry(0.3, 16, 12), cm(0xf4f4f4, { r: 0.95 }), 0, 1.08, 0.18, santa).scale.set(1, 1.1, 0.7); mesh(new T.ConeGeometry(0.32, 0.6, 16), cm(0xc81e1e), 0, 1.65, 0, santa).rotation.z = 0.3; mesh(new T.SphereGeometry(0.09, 10, 8), cm(0xf4f4f4), -0.18, 1.9, 0, santa); mesh(new T.SphereGeometry(0.55, 16, 12), cm(0x8a6a3a, { r: 0.95 }), -0.5, 1.0, -0.3, santa);
+        ups.push(t => { const p = (t % 10) / 10, d = p < 0.3 ? 0 : p < 0.75 ? (p - 0.3) / 0.45 * 2.4 : 2.4; santa.position.y = rim + 0.05 - d; santa.visible = p < 0.8; santa.rotation.y = Math.sin(t) * 0.2; });
+        camPath = t => { cam.position.set(Math.sin(t * 0.07) * 4 + 6, 6, 15); cam.lookAt(1, 5.5, -2); }; },
+      // 25 Christmas Day: the nativity. Stable, manger glow, the star overhead; Santa tiny and far off in the sky.
+      () => { sky('#020812', '#14284a', 30, 140); lights({ key: 0x9fbfff, keyI: 0.45, keyPos: [-10, 18, 10], hemi: 0.22 }); stars(2200); ground(0x6a6a5a, 160, 0.5); for (let i = 0; i < 6; i++) mesh(new T.DodecahedronGeometry(1 + rnd() * 1.5, 0), M(0x5a5048, { flat: true, r: 0.9 }), (rnd() - 0.5) * 30, 0.2, -8 - rnd() * 14).scale.y = 0.5;
+        const st = star(0.9, 0xfff2c0, 4); st.position.set(0, 14, -4); scene.add(st); const halo = glowSprite(0xfff0c0, 9); halo.position.copy(st.position); scene.add(halo);
+        const beam = mesh(new T.CylinderGeometry(0.3, 3.2, 10, 32, 1, true), new T.MeshBasicMaterial({ color: 0xfff0c0, transparent: true, opacity: 0.08, depthWrite: false, side: T.DoubleSide, blending: T.AdditiveBlending }), 0, 8.6, -3.5, scene, false);
+        const wood = M(0x5a3a22, { r: 0.85 }), dark = M(0x3a2414, { r: 0.9 }), stab = group(scene, 0, 0, -3);
+        [[-3.2, -1.6], [3.2, -1.6], [-3.2, 1.6], [3.2, 1.6]].forEach(([x, z]) => mesh(new T.BoxGeometry(0.3, 4.2, 0.3), wood, x, 2.1, z, stab)); mesh(new T.BoxGeometry(6.8, 4.2, 0.2), dark, 0, 2.1, -1.7, stab);
+        [-1, 1].forEach(sd => { mesh(new T.BoxGeometry(3.8, 0.18, 4.2), M(0x6a4a2a, { r: 0.9 }), sd * 1.7, 4.95, 0, stab).rotation.z = -sd * 0.42; });
+        mesh(new T.BoxGeometry(7, 0.1, 3.6), M(0xb89a5a, { r: 1 }), 0, 0.05, 0, stab);
+        const mg = group(stab, 0, 0, 0.3); mesh(new T.BoxGeometry(1.4, 0.6, 0.8), wood, 0, 0.65, 0, mg); [-0.6, 0.6].forEach(x => { mesh(new T.BoxGeometry(0.1, 0.8, 0.1), wood, x, 0.35, 0.3, mg).rotation.x = 0.3; mesh(new T.BoxGeometry(0.1, 0.8, 0.1), wood, x, 0.35, -0.3, mg).rotation.x = -0.3; });
+        mesh(new T.BoxGeometry(1.3, 0.12, 0.7), M(0xe8c870, { r: 1 }), 0, 0.98, 0, mg); mesh(new T.CapsuleGeometry(0.16, 0.45, 8, 16), M(0xf4eedc, { r: 0.9, e: 0xfff0c0, ei: 0.35 }), 0, 1.12, 0, mg).rotation.z = Math.PI / 2; mesh(new T.SphereGeometry(0.14, 16, 12), M(0xf0c8a0, { e: 0xfff0c0, ei: 0.3 }), -0.38, 1.16, 0, mg);
+        const babyGlow = glowSprite(0xfff0c0, 2.4, 0.5); babyGlow.position.set(0, 1.3, 0.3); stab.add(babyGlow); const babyL = new T.PointLight(0xffe6a8, 6, 8, 2); babyL.position.set(0, 1.7, 1.2); stab.add(babyL);
+        const mary = figure(0x1e5fb8, stab, -1.3, 0.5, 0.95); mesh(new T.ConeGeometry(0.42, 1.0, 16, 1, true), M(0x2b4f8e, { side: T.DoubleSide }), 0, 2.1, -0.05, mary); mary.rotation.y = 0.6;
+        const jos = figure(0x7a4a2a, stab, 1.4, 0.4, 1.05); jos.rotation.y = -0.6; mesh(new T.CylinderGeometry(0.04, 0.05, 2.8, 8), M(0x8a5a2a), 0.55, 1.4, 0.2, jos);
+        figure(0x8a7a5a, scene, 4.6, 0.6, 0.9).rotation.y = -0.9;
+        const ox = group(stab, -2.4, 0, -0.9); mesh(new T.CapsuleGeometry(0.5, 1.0, 8, 16), M(0x8a6a4a, { r: 0.9 }), 0, 0.85, 0, ox).rotation.z = Math.PI / 2; mesh(new T.SphereGeometry(0.38, 16, 12), M(0x8a6a4a), 0.85, 1.1, 0, ox); [-1, 1].forEach(sd => { mesh(new T.ConeGeometry(0.06, 0.35, 8), M(0xe8e0d4), 0.85, 1.5, sd * 0.25, ox).rotation.x = sd * 0.8; }); ox.rotation.y = 0.4;
+        const donk = group(stab, 2.5, 0, -0.9); mesh(new T.CapsuleGeometry(0.4, 0.9, 8, 16), M(0x9a8a7a, { r: 0.9 }), 0, 0.85, 0, donk).rotation.z = Math.PI / 2; mesh(new T.CapsuleGeometry(0.18, 0.4, 8, 12), M(0x9a8a7a), -0.75, 1.25, 0, donk).rotation.z = -0.9; [-1, 1].forEach(sd => mesh(new T.ConeGeometry(0.07, 0.45, 8), M(0x9a8a7a), -0.9, 1.65, sd * 0.1, donk)); donk.rotation.y = -0.4;
+        for (let i = 0; i < 3; i++) { const sh = group(scene, 3.8 + i * 0.9, 0, 1.5 + (i % 2) * 0.8); mesh(new T.SphereGeometry(0.4, 16, 12), M(0xf4f0e6, { r: 1 }), 0, 0.45, 0, sh).scale.set(1.3, 0.9, 0.9); mesh(new T.SphereGeometry(0.16, 12, 10), M(0x2a2420), 0.48, 0.55, 0, sh); sh.rotation.y = rnd() * 6; }
+        const far = group(scene, 0, 22, -80), sl = group(far); mesh(new T.BoxGeometry(1.2, 0.4, 0.5), M(0xc81e1e, { e: 0x400000 }), 0, 0, 0, sl, false); for (let k = 0; k < 4; k++) mesh(new T.CapsuleGeometry(0.12, 0.35, 4, 8), M(0x7a4a2a), 1.1 + k * 0.6, 0.1, 0, sl, false).rotation.z = Math.PI / 2;
+        ups.push(t => { const p = (t * 0.03) % 1; sl.position.set(-60 + p * 120, Math.sin(t * 0.8) * 0.6, 0); st.rotation.y = Math.sin(t * 0.5) * 0.3; const pl = 0.85 + 0.15 * Math.sin(t * 1.5); halo.material.opacity = pl; babyL.intensity = 5 + Math.sin(t * 1.2) * 1.2; beam.material.opacity = 0.06 + 0.03 * pl; });
+        cam.fov = 46; cam.updateProjectionMatrix(); camPath = t => { cam.position.set(Math.sin(t * 0.08) * 3, 4.6, 16); cam.lookAt(0, 6.6, -3); }; },
+    ];
+    (S[day - 1] || S[0])();
+
+    let raf = 0, last = performance.now(), t = 0, alive = true;
+    const onResize = () => { renderer.setSize(W(), H()); cam.aspect = W() / H(); cam.updateProjectionMatrix(); };
+    window.addEventListener('resize', onResize);
+    function frame(now) {
+      if (!alive) return; const dt = Math.min(0.05, (now - last) / 1000); last = now; t += dt;
+      if (Math.abs(cam.aspect - W() / H()) > 0.01) onResize();
+      ups.forEach(u => u(t, dt)); camPath(t); renderer.render(scene, cam); raf = requestAnimationFrame(frame);
+    }
+    raf = requestAnimationFrame(frame);
+    return {
+      /** Advance by hand (previews and tests). */
+      step(sec, n = 1) { for (let i = 0; i < n; i++) { t += sec; ups.forEach(u => u(t, sec)); } camPath(t); renderer.render(scene, cam); },
+      stop() { alive = false; cancelAnimationFrame(raf); window.removeEventListener('resize', onResize); scene.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) [].concat(o.material).forEach(m => { if (m.map) m.map.dispose(); m.dispose(); }); }); renderer.dispose(); renderer.domElement.remove(); },
+    };
   }
-  function ground(v, col = '#E8F0FA') { const y = Y(v), g = c.createLinearGradient(0, y, 0, H); g.addColorStop(0, tone(col, -0.18)); g.addColorStop(0.25, col); g.addColorStop(1, tone(col, -0.12)); c.fillStyle = g; c.fillRect(0, y, W, H - y); const hz = c.createLinearGradient(0, y - 30 * s, 0, y + 8 * s); hz.addColorStop(0, 'rgba(220,232,246,0)'); hz.addColorStop(1, 'rgba(220,232,246,0.28)'); c.fillStyle = hz; c.fillRect(0, y - 30 * s, W, 38 * s); }
-  function pine(u, v, h, col = '#1F6B3A') { contact(u, v + h * 0.08, h * 0.45); rect(u - h * 0.05, v - h * 0.02, h * 0.1, h * 0.1, '#5A3A22'); for (let k = 0; k < 4; k++) { const w = h * (0.52 - k * 0.11), y = v - h * (0.2 + k * 0.22); poly([[u - w, y + h * 0.3], [u + w, y + h * 0.3], [u, y - h * 0.1]], tone(col, k * 0.06)); flat = true; poly([[u - w, y + h * 0.3], [u - w * 0.55, y + h * 0.26], [u, y - h * 0.1]], 'rgba(0,0,0,0.18)'); flat = false; } }
-  function hill(v, amp, col, ph = 0) { const g0 = c.createLinearGradient(0, Y(v - amp), 0, H); g0.addColorStop(0, tone(col, 0.1)); g0.addColorStop(1, tone(col, -0.3)); c.fillStyle = g0; c.beginPath(); c.moveTo(0, H); for (let x = 0; x <= W; x += 8) c.lineTo(x, Y(v) + Math.sin(x / W * 4 + ph) * amp * s); c.lineTo(W, H); c.closePath(); c.fill(); }
-  function moon(u, v, r) { glow(u, v, r * 3, 'rgba(255,240,200,A)', 0.25); circ(u, v, r, '#FFF4D6'); }
-  function room() { sky('#24160C', '#3E2616'); flat = true; const y = Y(60), g = c.createLinearGradient(0, y, 0, H); g.addColorStop(0, '#3E2616'); g.addColorStop(1, '#6A4428'); c.fillStyle = g; c.fillRect(0, y, W, H - y); for (let i = -10; i <= 10; i++) seg(i * 14, 60, i * 60, 200, 'rgba(0,0,0,0.16)', 1.5); for (let k = 1; k < 6; k++) seg(-400, 60 + k * k * 5, 400, 60 + k * k * 5, 'rgba(0,0,0,0.08)', 1); flat = false; const wl = c.createRadialGradient(W / 2, Y(0), 0, W / 2, Y(0), W * 0.8); wl.addColorStop(0, 'rgba(255,170,90,0.12)'); wl.addColorStop(1, 'rgba(0,0,0,0.35)'); c.fillStyle = wl; c.fillRect(0, 0, W, H); }
-  function person(u, v, col, hat) { circ(u, v - 26, 7, '#F0C8A0'); poly([[u - 9, v - 18], [u + 9, v - 18], [u + 12, v + 8], [u - 12, v + 8]], col); if (hat) poly([[u - 8, v - 30], [u + 8, v - 30], [u, v - 44]], hat); }
-  const B = Math.sin;
 
-  const scenes = [
-    // 1 First snow in the pines
-    () => { sky('#0A1830', '#1C3A66'); stars(40); moon(90, -95, 14); hill(70, 8, '#DCE8F6'); for (let i = 0; i < 9; i++) pine(-140 + i * 35, 75 + (i % 2) * 6, 70 + (i % 3) * 14); ground(95); snow(120); },
-    // 2 The wreath
-    () => { sky('#123A24', '#0A2216'); for (let i = 0; i < 28; i++) { const a = i / 28 * TAU; circ(B(a + Math.PI / 2) * 70, Math.cos(a + Math.PI / 2) * 70, 18, i % 2 ? '#1F6B3A' : '#2E8B4A'); }
-      for (let i = 0; i < 12; i++) { const a = i / 12 * TAU + 0.2, on = (Math.floor(t * 3) + i) % 3 === 0; circ(Math.cos(a) * 72, B(a) * 72, 5, on ? '#FF3B30' : '#A31F1A'); if (on) glow(Math.cos(a) * 72, B(a) * 72, 14, 'rgba(255,80,60,A)', 0.5); }
-      poly([[-20, -78], [0, -66], [20, -78], [20, -58], [0, -66], [-20, -58]], '#D42A2A'); seg(0, -66, -10 + B(t * 2) * 3, -30, '#D42A2A', 5); seg(0, -66, 10 + B(t * 2 + 1) * 3, -30, '#D42A2A', 5); },
-    // 3 Gingerbread hop
-    () => { sky('#1C3A66', '#2B5A8E'); ground(60, '#E8F0FA'); const hop = Math.abs(B(t * 4)) * 40, x = ((t * 40) % 360) - 180, v = 30 - hop;
-      circ(x, v - 32, 13, '#B5652E'); poly([[x - 14, v - 20], [x + 14, v - 20], [x + 16, v + 10], [x - 16, v + 10]], '#B5652E'); seg(x - 14, v - 14, x - 28, v - 22 + B(t * 8) * 6, '#B5652E', 8); seg(x + 14, v - 14, x + 28, v - 22 - B(t * 8) * 6, '#B5652E', 8);
-      seg(x - 8, v + 8, x - 12, v + 28, '#B5652E', 9); seg(x + 8, v + 8, x + 12, v + 28, '#B5652E', 9); circ(x - 5, v - 34, 2, '#fff'); circ(x + 5, v - 34, 2, '#fff'); circ(x, v - 12, 2.4, '#2FA84F'); circ(x, v - 3, 2.4, '#D42A2A');
-      line('#fff', 1.6); c.beginPath(); c.arc(X(x), Y(v - 30), 5 * s, 0.2, Math.PI - 0.2); c.stroke(); snow(40, 0.6); },
-    // 4 Three candles
-    () => { sky('#0E1624', '#1A2638'); rect(-120, 60, 240, 20, '#5A3A22'); [-60, 0, 60].forEach((u, i) => { const h = 70 + i * 10; rect(u - 12, 60 - h, 24, h, '#F4EEDC'); const f = B(t * 9 + i * 2) * 2; glow(u, 52 - h, 40, 'rgba(255,190,80,A)', 0.45); poly([[u - 6, 54 - h], [u + 6, 54 - h], [u + f, 30 - h]], '#FFB547'); poly([[u - 3, 54 - h], [u + 3, 54 - h], [u + f * 0.6, 40 - h]], '#FFF4C8'); }); },
-    // 5 Building a snowman
-    () => { sky('#2B5A8E', '#8FB4DC'); ground(70); const p = Math.min(1, (t % 9) / 6);
-      circ(0, 45, 34, '#F4F8FF'); if (p > 0.3) circ(0, 0, 25, '#F4F8FF'); if (p > 0.6) { circ(0, -38, 17, '#F4F8FF'); circ(-6, -42, 2.2, '#1A1A1A'); circ(6, -42, 2.2, '#1A1A1A'); poly([[0, -37], [0, -33], [16, -35]], '#FF8C1A'); }
-      if (p > 0.85) { rect(-14, -70, 28, 6, '#1A1A1A'); rect(-9, -92, 18, 22, '#1A1A1A'); seg(-20, -24, 20, -24, '#D42A2A', 6); seg(-22, -5, -55, -25, '#5A3A22', 3); seg(22, -5, 55, -25 + B(t * 3) * 6, '#5A3A22', 3); [-8, 2, 12].forEach(v => circ(0, v, 2.4, '#1A1A1A')); } snow(60, 0.5); },
-    // 6 Stockings on the mantle
-    () => { room(); rect(-140, -10, 280, 14, '#7A4A2A'); rect(-120, 4, 240, 80, '#4A2C1A'); glow(0, 60, 90, 'rgba(255,150,60,A)', 0.35 + 0.1 * B(t * 7));
-      ['#D42A2A', '#2FA84F', '#1E6FD9'].forEach((col, i) => { const u = -70 + i * 70, sw = B(t * 1.5 + i) * 3; rect(u - 12 + sw, 4, 24, 40, col); poly([[u - 12 + sw, 40], [u + 12 + sw, 40], [u + 26 + sw, 54], [u + 4 + sw, 58]], col); rect(u - 14 + sw, 0, 28, 10, '#F4F4F4');
-        const pop = Math.max(0, B(t * 2 - i)) * 10; rect(u - 6 + sw, -4 - pop, 12, 10, '#FFC83D'); }); },
-    // 7 Reindeer on the ridge
-    () => { sky('#06101E', '#173458'); stars(70); moon(-80, -80, 26); hill(50, 14, '#0B1A2C'); const x = ((t * 30) % 380) - 190, v = 40 + B(x / 60) * 8, j = Math.abs(B(t * 5)) * 8, D = '#0B1A2C';
-      c.save(); poly([[x - 22, v - 18 - j], [x + 22, v - 18 - j], [x + 18, v - 4 - j], [x - 18, v - 4 - j]], D); seg(x + 18, v - 14 - j, x + 30, v - 34 - j, D, 6); circ(x + 32, v - 36 - j, 6, D);
-      seg(x + 30, v - 42 - j, x + 26, v - 58 - j, D, 2); seg(x + 27, v - 52 - j, x + 18, v - 56 - j, D, 2); seg(x + 34, v - 42 - j, x + 40, v - 58 - j, D, 2); seg(x + 38, v - 52 - j, x + 46, v - 56 - j, D, 2);
-      [-16, -8, 10, 18].forEach((o, k) => seg(x + o, v - 6 - j, x + o + B(t * 10 + k) * 6, v + 12 - j * 0.3, D, 3)); c.restore(); },
-    // 8 The swinging bauble
-    () => { sky('#0E2A1C', '#123A24'); const a = B(t * 1.6) * 0.5, px = 0, py = -120, L = 110, bx = px + B(a) * L, by = py + Math.cos(a) * L; seg(px, py, bx, by - 30, '#C9A26A', 1.5);
-      rect(bx - 8, by - 36, 16, 8, '#C9A26A'); circ(bx, by, 30, '#D42A2A'); circ(bx - 10, by - 10, 9, 'rgba(255,255,255,0.35)'); seg(bx - 28, by + 4, bx + 28, by + 4, '#FFC83D', 3); for (let k = 0; k < 5; k++) circ(bx - 20 + k * 10, by + 4, 2, '#FFF4C8'); stars(30); },
-    // 9 Penguin slide
-    () => { sky('#8FB4DC', '#DCE8F6'); poly([[-200, 0], [200, 70], [200, 200], [-200, 200]], '#F4F8FF'); const p = (t * 0.2) % 1, x = -130 + p * 280, v = (x + 200) / 400 * 70 - 12, r = Math.atan2(70, 400);
-      c.save(); c.translate(X(x), Y(v)); c.rotate(r + 1.45); c.scale(1.5, 1.5); c.translate(-X(x), -Y(v)); poly([[x - 12, v - 22], [x + 12, v - 22], [x + 14, v + 14], [x - 14, v + 14]], '#1A1A1A'); poly([[x - 8, v - 16], [x + 8, v - 16], [x + 9, v + 12], [x - 9, v + 12]], '#F4F4F4'); circ(x, v - 22, 10, '#1A1A1A'); circ(x - 3, v - 24, 1.8, '#fff'); poly([[x - 3, v - 18], [x + 3, v - 18], [x, v - 12]], '#FF8C1A'); c.restore();
-      for (let k = 0; k < 6; k++) circ(x - 30 - k * 9, v + 8 - k * 1.6, 2.5 - k * 0.3, 'rgba(255,255,255,0.8)'); },
-    // 10 Hot cocoa
-    () => { room(); rect(-60, -10, 100, 80, '#D42A2A'); ring(52, 28, 18, '#D42A2A', 8); rect(-56, -6, 92, 8, '#5A2E14'); [[-30, -12], [-6, -14], [16, -11]].forEach(([u, v], i) => rect(u, v + B(t * 2 + i) * 1.5, 12, 10, '#F4F4F4'));
-      for (let k = 0; k < 3; k++) { line(`rgba(255,255,255,${0.35 - 0.1 * k})`, 3); c.beginPath(); for (let j = 0; j <= 20; j++) { const v = -20 - j * 4, u = -20 + k * 20 + B(j / 3 + t * 2 + k) * 6; j ? c.lineTo(X(u), Y(v - ((t * 8) % 8))) : c.moveTo(X(u), Y(v)); } c.stroke(); } },
-    // 11 The bells
-    () => { sky('#123A24', '#1F6B3A'); [-1, 1].forEach(d => { const a = B(t * 3) * 0.4 * d, u = d * 35; c.save(); c.translate(X(u), Y(-40)); c.rotate(a); c.translate(-X(u), -Y(-40));
-      circ(u + B(t * 3) * 6, 34, 7, '#8A6A2A'); c.beginPath(); c.moveTo(X(u - 32), Y(28)); c.bezierCurveTo(X(u - 22), Y(20), X(u - 24), Y(-10), X(u - 18), Y(-26)); c.bezierCurveTo(X(u - 12), Y(-44), X(u + 12), Y(-44), X(u + 18), Y(-26)); c.bezierCurveTo(X(u + 24), Y(-10), X(u + 22), Y(20), X(u + 32), Y(28)); c.closePath();
-      const bg = c.createLinearGradient(X(u - 32), 0, X(u + 32), 0); bg.addColorStop(0, '#8A6A10'); bg.addColorStop(0.3, '#FFE38A'); bg.addColorStop(0.55, '#FFC83D'); bg.addColorStop(1, '#6A4E08'); shadowOn(true); c.fillStyle = bg; c.fill(); shadowOn(false);
-      c.fillStyle = '#B8902A'; c.beginPath(); c.ellipse(X(u), Y(28), 32 * s, 5 * s, 0, 0, TAU); c.fill(); c.fillStyle = 'rgba(0,0,0,0.35)'; c.beginPath(); c.ellipse(X(u), Y(29), 27 * s, 3 * s, 0, 0, TAU); c.fill(); c.restore(); });
-      poly([[-20, -50], [0, -40], [20, -50], [20, -32], [0, -40], [-20, -32]], '#D42A2A'); const pulse = (t * 1.5) % 1; ring(0, 0, 60 + pulse * 70, `rgba(255,200,61,${0.5 * (1 - pulse)})`, 2); },
-    // 12 Present, unwrapped
-    () => { sky('#0E1624', '#1A2638'); const p = (t % 6) / 6, lid = Math.min(1, Math.max(0, (p - 0.3) / 0.2)); rect(-45, -10, 90, 70, '#1E6FD9'); rect(-6, -10, 12, 70, '#FFC83D');
-      c.save(); c.translate(X(-50), Y(-10)); c.rotate(-lid * 1.2); c.translate(-X(-50), -Y(-10)); rect(-50, -26, 100, 18, '#2B7FE8'); rect(-6, -26, 12, 18, '#FFC83D'); c.restore();
-      if (lid > 0.5) for (let i = 0; i < 24; i++) { const a = i / 24 * TAU, r = (p - 0.5) * 300; circ(Math.cos(a) * r * 0.6, -20 - Math.abs(B(a)) * r, 3, ['#FFC83D', '#2FA84F', '#D42A2A', '#F4F4F4'][i % 4]); } },
-    // 13 Lights over the cabin (aurora)
-    () => { sky('#04101C', '#0C2236'); stars(60); for (let k = 0; k < 3; k++) { const g = c.createLinearGradient(0, Y(-130), 0, Y(-20)); g.addColorStop(0, 'rgba(60,220,140,0)'); g.addColorStop(0.5, `rgba(60,220,${140 + k * 30},0.35)`); g.addColorStop(1, 'rgba(60,220,140,0)'); c.fillStyle = g; c.beginPath(); c.moveTo(0, Y(-20));
-      for (let x = 0; x <= W; x += 10) c.lineTo(x, Y(-80 + k * 15) + B(x / 70 + t * 0.7 + k) * 25 * s); c.lineTo(W, Y(-20)); c.closePath(); c.fill(); }
-      hill(60, 6, '#DCE8F6'); poly([[-40, 40], [40, 40], [40, 70], [-40, 70]], '#5A3A22'); poly([[-50, 42], [50, 42], [0, 10]], '#3A2414'); rect(-12, 50, 14, 12, '#FFC83D'); glow(-5, 56, 30, 'rgba(255,200,80,A)', 0.4); pine(-100, 70, 70); pine(110, 70, 80); },
-    // 14 The toy train
-    () => { room(); pine(0, 20, 150); const r = 110, a = t * 0.9; for (let k = 0; k < 4; k++) { const b = a - k * 0.28, u = Math.cos(b) * r, v = 60 + B(b) * 22, sc2 = 1 + B(b) * 0.2;
-      rect(u - 13 * sc2, v - 14 * sc2, 26 * sc2, 16 * sc2, ['#D42A2A', '#2FA84F', '#1E6FD9', '#FFC83D'][k]); circ(u - 7 * sc2, v + 3 * sc2, 4 * sc2, '#1A1A1A'); circ(u + 7 * sc2, v + 3 * sc2, 4 * sc2, '#1A1A1A'); if (!k) { rect(u - 4, v - 26 * sc2, 7, 12 * sc2, '#1A1A1A'); circ(u + Math.cos(a) * 4, v - 34 * sc2 - ((t * 20) % 15), 5, 'rgba(255,255,255,0.5)'); } } },
-    // 15 Skating on the pond
-    () => { sky('#2B5A8E', '#8FB4DC'); c.fillStyle = '#BFE0F4'; c.beginPath(); c.ellipse(X(0), Y(50), 160 * s, 45 * s, 0, 0, TAU); c.fill(); const a = t * 0.8, u = B(a) * 90, v = 50 + B(2 * a) * 20;
-      for (let k = 1; k < 20; k++) { const b = a - k * 0.05; circ(B(b) * 90, 50 + B(2 * b) * 20 + 14, 1.2, 'rgba(255,255,255,0.6)'); } person(u, v, '#1E6FD9', '#D42A2A'); seg(u - 10, v - 10, u - 22, v - 2, '#1E6FD9', 4); seg(u + 10, v - 10, u + 22, v - 18, '#1E6FD9', 4); seg(u - 4, v + 8, u - 5, v + 14, '#1A1A1A', 3); seg(u + 4, v + 8, u + 8, v + 14, '#1A1A1A', 3); snow(50, 0.4); pine(-140, 10, 70); pine(140, 10, 60); },
-    // 16 Lighting the tree
-    () => { sky('#0A1830', '#14284A'); pine(0, 80, 230); const p = (t % 8) / 6; for (let i = 0; i < 30; i++) { const v = 70 - (i / 30) * 160, w = (80 - (i / 30) * 70) * (i % 2 ? 1 : -1) * 0.9 * rnd(i + 4), on = (70 - v) / 160 < p;
-      if (on) { const col = ['rgba(255,200,61,A)', 'rgba(255,80,60,A)', 'rgba(80,170,255,A)', 'rgba(80,220,120,A)'][i % 4]; glow(w, v, 9, col, 0.7 + 0.3 * B(t * 5 + i)); circ(w, v, 2.6, '#FFF4C8'); } else circ(w, v, 2.2, '#24402E'); }
-      if (p > 1) { glow(0, -98, 40, 'rgba(255,220,100,A)', 0.6); poly([0, 1, 2, 3, 4].flatMap(k => [[B(k * 1.2566) * 14, -98 - Math.cos(k * 1.2566) * 14], [B(k * 1.2566 + 0.628) * 6, -98 - Math.cos(k * 1.2566 + 0.628) * 6]]), '#FFD23D'); } },
-    // 17 Snow globe
-    () => { sky('#14284A', '#1C3A66'); rect(-60, 70, 120, 26, '#5A3A22'); const sh = B(t * 10) * Math.max(0, 1 - (t % 6)) * 6; c.save(); c.beginPath(); c.arc(X(sh), Y(0), 80 * s, 0, TAU); c.clip(); sky('#2B5A8E', '#8FB4DC');
-      ground(50); pine(sh - 25, 55, 60); pine(sh + 25, 55, 45); rect(sh - 10, 30, 20, 20, '#D42A2A'); for (let i = 0; i < 70; i++) { const k = (t % 6), y = Y(-80 + ((rnd(i) * 160 + k * 25 * (0.5 + rnd(i + 9))) % 160)), x = X(sh - 80 + rnd(i * 3) * 160); fill('#fff'); c.fillRect(x, y, 2, 2); } c.restore();
-      ring(sh, 0, 80, 'rgba(255,255,255,0.5)', 2); circ(sh - 30, -40, 12, 'rgba(255,255,255,0.18)'); },
-    // 18 Polar bear in a scarf
-    () => { sky('#1C3A66', '#8FB4DC'); ground(60); const b = B(t * 2) * 2; c.fillStyle = '#F4F4F4'; c.beginPath(); c.ellipse(X(0), Y(30 + b), 70 * s, 40 * s, 0, 0, TAU); c.fill(); circ(55, -5 + b, 26, '#F4F4F4'); circ(42, -26 + b, 7, '#F4F4F4'); circ(66, -28 + b, 7, '#F4F4F4');
-      circ(62, -6 + b, 2.6, '#1A1A1A'); circ(76, 2 + b, 4, '#1A1A1A'); seg(36, 12 + b, 72, 14 + b, '#D42A2A', 9); seg(42, 14 + b, 30 + B(t * 3) * 6, 46 + b, '#D42A2A', 8); seg(40, 14 + b, 34, 22 + b, '#2FA84F', 2); [-45, -15, 15, 40].forEach(u => rect(u - 8, 55 + b, 16, 18, '#F4F4F4')); snow(60, 0.6); },
-    // 19 The workshop
-    () => { room(); rect(-120, 40, 240, 16, '#7A4A2A'); rect(-30, 14, 40, 26, '#D42A2A'); circ(-22, 42, 6, '#1A1A1A'); circ(2, 42, 6, '#1A1A1A'); const a = -0.6 + Math.abs(B(t * 5)) * 1.1;
-      c.save(); c.translate(X(60), Y(-10)); c.rotate(a); c.translate(-X(60), -Y(-10)); seg(60, -10, 20, -10, '#8A5A2A', 6); rect(12, -22, 16, 24, '#5A5A5A'); c.restore(); if (Math.abs(B(t * 5)) < 0.15) for (let k = 0; k < 6; k++) circ(14 + B(k) * 16, 10 - Math.abs(Math.cos(k)) * 16, 2, '#FFC83D'); person(90, 20, '#2FA84F', '#2FA84F'); },
-    // 20 Carollers
-    () => { sky('#0A1830', '#1C3A66'); stars(40); ground(60); [-60, 0, 60].forEach((u, i) => { person(u, 40 + B(t * 2 + i) * 2, ['#1E6FD9', '#2FA84F', '#D42A2A'][i], '#F4F4F4'); rect(u - 8, 20, 16, 12, '#F4EEDC'); });
-      for (let k = 0; k < 8; k++) { const p = ((t * 0.4 + k / 8) % 1), u = -80 + k * 22 + B(t + k) * 10, v = -10 - p * 120; text(k % 2 ? '\u266A' : '\u266B', u, v, 16, `rgba(255,220,100,${1 - p})`); } glow(-100, 30, 30, 'rgba(255,190,80,A)', 0.5); seg(-100, 30, -100, 60, '#3A2414', 3); },
-    // 21 By the fire
-    () => { room(); rect(-110, -40, 220, 120, '#7A4A2A'); rect(-80, -10, 160, 90, '#1A0E08'); glow(0, 60, 110, 'rgba(255,140,40,A)', 0.55 + 0.1 * B(t * 9));
-      for (let k = 0; k < 7; k++) { const u = -45 + k * 15, h = 40 + 20 * Math.abs(B(t * (3 + k * 0.7) + k)); poly([[u - 12, 66], [u + 12, 66], [u + B(t * 6 + k) * 5, 66 - h]], k % 2 ? '#FF8C1A' : '#FFC83D'); } rect(-60, 64, 120, 12, '#5A3A22');
-      for (let i = 0; i < 10; i++) { const p = (t * 0.6 + i / 10) % 1; circ(-30 + rnd(i) * 60 + B(t * 3 + i) * 6, 60 - p * 90, 1.6, `rgba(255,200,80,${1 - p})`); } },
-    // 22 Star biscuits
-    () => { room(); rect(-90, -60, 180, 140, '#3A3A3A'); rect(-70, -40, 140, 90, '#1A0E08'); glow(0, 5, 70, 'rgba(255,150,50,A)', 0.4 + 0.1 * B(t * 2)); rect(-60, 30, 120, 4, '#9A9A9A');
-      for (let k = 0; k < 4; k++) { const u = -45 + k * 30, done = Math.min(1, t / 6), col = `rgb(${200 + 30 * done | 0},${150 - 40 * done | 0},${80 - 40 * done | 0})`; poly([0, 1, 2, 3, 4].flatMap(j => [[u + B(j * 1.2566) * 12, 18 - Math.cos(j * 1.2566) * 12], [u + B(j * 1.2566 + 0.628) * 5, 18 - Math.cos(j * 1.2566 + 0.628) * 5]]), col); }
-      circ(70, -50, 5, '#FFC83D'); text(t > 6 ? 'DING' : '', 0, -70, 16, '#FFC83D'); },
-    // 23 Loading the sleigh
-    () => { sky('#0A1830', '#173458'); stars(50); ground(60); poly([[-80, 30], [40, 30], [60, 0], [70, 0], [60, 50], [-70, 50]], '#D42A2A'); seg(-80, 62, 70, 62, '#FFC83D', 3); seg(-60, 50, -60, 62, '#FFC83D', 3); seg(40, 50, 40, 62, '#FFC83D', 3);
-      const n = Math.min(6, Math.floor(t / 1.2)); for (let k = 0; k < n; k++) rect(-70 + (k % 3) * 30, 6 - Math.floor(k / 3) * 20, 24, 20, ['#2FA84F', '#1E6FD9', '#FFC83D'][k % 3]);
-      const p = (t % 1.2) / 1.2; if (n < 6) rect(120 - p * 150, -60 + Math.pow(p - 0.5, 2) * 160, 24, 20, ['#2FA84F', '#1E6FD9', '#FFC83D'][n % 3]); person(130, 40, '#2FA84F', '#2FA84F'); snow(40, 0.5); },
-    // 24 Christmas Eve on the rooftop
-    () => { sky('#06101E', '#14284A'); stars(80); moon(100, -100, 20); poly([[-150, 30], [150, 30], [110, -30], [-110, -30]], '#2A3A52'); rect(-160, 30, 320, 120, '#1E2A3C'); rect(-70, 60, 24, 22, '#FFC83D'); rect(40, 60, 24, 22, '#FFC83D'); rect(30, -70, 34, 50, '#7A3A2A');
-      const p = (t % 8) / 8, v = p < 0.4 ? -110 + p * 100 : -70 + (p - 0.4) * 160; c.save(); c.beginPath(); c.rect(0, 0, W, Y(-70)); c.clip(); rect(36, v - 24, 22, 24, '#D42A2A'); circ(47, v - 30, 8, '#F0C8A0'); poly([[39, v - 34], [55, v - 34], [60, v - 48]], '#D42A2A'); circ(60, v - 48, 3, '#F4F4F4'); rect(36, v - 14, 22, 4, '#F4F4F4'); c.restore();
-      rect(26, -74, 42, 8, '#8A4A32'); snow(70, 0.6); },
-    // 25 Christmas Day: the nativity first, Santa small in the far sky
-    () => { sky('#04101C', '#14284A'); stars(90, 7); const pulse = 0.6 + 0.4 * B(t * 1.5); glow(0, -115, 90, 'rgba(255,230,150,A)', 0.5 * pulse);
-      for (let k = 0; k < 4; k++) { const a = k * Math.PI / 4; seg(Math.cos(a) * -18, -115 + B(a) * -18, Math.cos(a) * 18, -115 + B(a) * 18, '#FFF4C8', 2); } circ(0, -115, 6, '#FFF8E0'); line('rgba(255,240,180,0.18)', 22); c.beginPath(); c.moveTo(X(0), Y(-110)); c.lineTo(X(0), Y(20)); c.stroke();
-      // Distant Santa crossing high above, kept small so the stable stays the focus.
-      const sp = (t * 0.06) % 1, su = -190 + sp * 380, sv = -150 + B(t) * 3; rect(su - 6, sv - 3, 12, 5, '#D42A2A'); circ(su + 1, sv - 6, 2.2, '#D42A2A'); for (let k = 0; k < 3; k++) circ(su + 10 + k * 7, sv - 2, 2, '#7A4A2A'); seg(su + 4, sv - 2, su + 26, sv - 2, 'rgba(255,200,61,0.6)', 0.6);
-      hill(70, 6, '#0B1A2C'); poly([[-110, 0], [110, 0], [0, -60]], '#5A3A22'); rect(-95, 0, 190, 80, '#3E2616'); rect(-80, 10, 160, 70, '#2A1A10'); glow(0, 50, 80, 'rgba(255,190,90,A)', 0.45);
-      rect(-26, 52, 52, 16, '#8A6A2A'); seg(-30, 52, 30, 52, '#C9A26A', 3); circ(0, 48, 7, '#F0C8A0'); rect(-10, 46, 20, 8, '#F4EEDC'); glow(0, 48, 24, 'rgba(255,240,180,A)', 0.4 * pulse);
-      person(-48, 62, '#1E6FD9', null); poly([[-58, 32], [-38, 32], [-36, 46], [-60, 46]], '#2B5A8E'); person(48, 62, '#7A4A2A', null); seg(62, 30, 66, 72, '#8A5A2A', 3);
-      c.fillStyle = '#9A8A7A'; c.beginPath(); c.ellipse(X(-80), Y(70), 16 * s, 9 * s, 0, 0, TAU); c.fill(); circ(-94, 64, 6, '#9A8A7A'); c.fillStyle = '#E8E0D4'; c.beginPath(); c.ellipse(X(82), Y(72), 14 * s, 8 * s, 0, 0, TAU); c.fill(); circ(94, 68, 5, '#E8E0D4'); },
-  ];
+  /** Loads three.js on first use (only needed once a door is opened). */
+  let loading = null;
+  function ready(base = '') { if (window.THREE) return Promise.resolve(); if (!loading) loading = new Promise((res, rej) => { const s = document.createElement('script'); s.src = base + 'three.min.js'; s.onload = res; s.onerror = rej; document.head.appendChild(s); }); return loading; }
 
-  return {
-    TITLES,
-    title: (d) => TITLES[d - 1] || '',
-    /** Paint day [day] (1–25) at time t (seconds). */
-    draw(ctx, w, h, time, day) { c = ctx; W = w; H = h; t = time; s = Math.min(W, H) / 320; flat = false; c.save(); (scenes[day - 1] || scenes[0])(); shadowOn(false); c.restore();
-      // Lens: vignette for depth.
-      const v = c.createRadialGradient(W / 2, H * 0.45, Math.min(W, H) * 0.35, W / 2, H / 2, Math.max(W, H) * 0.75); v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,0.45)'); c.fillStyle = v; c.fillRect(0, 0, W, H); },
-  };
+  return { TITLES, title: (d) => TITLES[d - 1] || '', mount, ready };
 })();
 if (typeof window !== 'undefined') window.Advent = Advent;

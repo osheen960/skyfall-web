@@ -876,13 +876,12 @@ function adventPlay(n) {
   const day = adventDay(); if (!day || n > day) return;
   const o = adventOpened(); o.add(n); try { localStorage.setItem('advent_' + new Date().getFullYear(), JSON.stringify([...o])); } catch { }
   const box = document.createElement('div'); box.className = 'adv-modal'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'Advent day ' + n);
-  box.innerHTML = `<div class="adv-card"><div class="t"><span>DAY ${n} // ${esc(Advent.title(n).toUpperCase())}</span><button class="adv-x" aria-label="Close">✕</button></div><canvas></canvas></div>`;
+  box.innerHTML = `<div class="adv-card"><div class="t"><span>DAY ${n} // ${esc(Advent.title(n).toUpperCase())}</span><button class="adv-x" aria-label="Close">✕</button></div><div class="adv-stage"><span class="adv-wait">LOADING…</span></div></div>`;
   document.body.appendChild(box);
-  const cv = box.querySelector('canvas'), ctx = cv.getContext('2d'), t0 = performance.now(); let raf = 0;
-  const frame = now => { const r = cv.getBoundingClientRect(), dpr = Math.min(2, devicePixelRatio || 1); if (cv.width !== Math.round(r.width * dpr)) { cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr); }
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0); Advent.draw(ctx, r.width, r.height, (now - t0) / 1000, n); raf = requestAnimationFrame(frame); };
-  raf = requestAnimationFrame(frame);
-  const close = () => { cancelAnimationFrame(raf); box.remove(); renderCore(); };
+  let h = null, closed = false;
+  Advent.ready().then(() => { if (closed) return; box.querySelector('.adv-wait')?.remove(); h = Advent.mount(box.querySelector('.adv-stage'), n); })
+    .catch(() => { const w = box.querySelector('.adv-wait'); if (w) w.textContent = '3D NOT AVAILABLE ON THIS DEVICE'; });
+  const close = () => { closed = true; try { h && h.stop(); } catch { } box.remove(); renderCore(); };
   box.addEventListener('click', e => { if (e.target === box || e.target.closest('.adv-x')) close(); });
   document.addEventListener('keydown', function esc1(e) { if (e.key === 'Escape') { document.removeEventListener('keydown', esc1); close(); } });
 }
