@@ -876,8 +876,18 @@ function adventPlay(n) {
   const day = adventDay(); if (!day || n > day) return;
   const o = adventOpened(); o.add(n); try { localStorage.setItem('advent_' + new Date().getFullYear(), JSON.stringify([...o])); } catch { }
   const box = document.createElement('div'); box.className = 'adv-modal'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'Advent day ' + n);
-  box.innerHTML = `<div class="adv-card"><div class="t"><span>DAY ${n} // ${esc(Advent.title(n).toUpperCase())}</span><button class="adv-x" aria-label="Close">✕</button></div><blockquote class="adv-quote">${esc(Advent.quote(n))}</blockquote></div>`;
+  const pers = SkyPrefs.persona || 'deadpan', pName = (CATALOG.personalities.find(p => p.id === pers) || {}).name || '';
+  box.innerHTML = `<div class="adv-card"><div class="t"><span>DAY ${n} // ${esc(Advent.title(n).toUpperCase())}</span><button class="adv-x" aria-label="Close">✕</button></div><div class="adv-who">${esc(pName.toUpperCase())}</div><blockquote class="adv-quote">${esc(Advent.quote(n))}</blockquote></div>`;
   document.body.appendChild(box);
+  // The same message in the chosen voice (same request as the app, so both match); cached per voice and day.
+  const qEl = box.querySelector('.adv-quote'), qk = 'advq_' + pers + '_' + n, cached = Store.get(qk, null);
+  if (cached) qEl.textContent = cached;
+  else {
+    const sys = `You rewrite a short Christmas advent-calendar message in a persona's voice.\n${Voicebox.style()}\nRules: keep the original idea and its kindness; 20 to 45 words; Christmas-themed; a little unhinged and funny in the persona's voice, but respectful: never mock faith, Christmas traditions or the reader, no insults. ${n === 25 ? 'This is Christmas Day and the nativity: keep it warm and reverent, with only gentle humour. ' : ''}Plain text, no emojis, no quotation marks, no markdown.`;
+    const prompt = `Day ${n} of 25 (${Advent.title(n)}). Original: ${Advent.quote(n)}`, seed = n * 100 + [...pers].reduce((a, ch) => a + ch.charCodeAt(0), 0);
+    (VoiceKeys.gemini ? BriefFresh.steady(sys, prompt, seed) : self.LanguageModel ? Smart.ask(sys, prompt) : Promise.reject())
+      .then(x => { const v = String(x).replace(/[*#_`"]/g, '').replace(/\s+/g, ' ').trim(); if (v.length > 20) { Store.set(qk, v); qEl.textContent = v; } }).catch(() => { });
+  }
   const close = () => { box.remove(); renderCore(); };
   box.addEventListener('click', e => { if (e.target === box || e.target.closest('.adv-x')) close(); });
   document.addEventListener('keydown', function esc1(e) { if (e.key === 'Escape') { document.removeEventListener('keydown', esc1); close(); } });

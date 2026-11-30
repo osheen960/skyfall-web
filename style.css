@@ -441,4 +441,5 @@ body[data-shape=round] .ph i,body[data-shape=outline] .ph i{border-radius:50%}
 .adv-x{background:none;border:1px solid var(--ac);color:var(--ac);width:32px;height:32px;cursor:pointer}
 @media (prefers-reduced-motion:reduce){.adv-door.today{animation:none}}
 
-.adv-quote{margin:0;padding:22px 20px 26px;font-size:19px;line-height:1.5;color:var(--ink,#E8F0FA);font-style:italic;border-top:1px solid color-mix(in srgb,var(--ac) 30%,transparent)}
+.adv-quote{margin:0;padding:8px 20px 26px;font-size:19px;line-height:1.5;color:var(--ink,#E8F0FA);font-style:italic}
+.adv-who{padding:12px 20px 0;font:calc(9px * var(--ls)) var(--fl),monospace;letter-spacing:2px;color:var(--ac);opacity:.7;border-top:1px solid color-mix(in srgb,var(--ac) 30%,transparent)}
