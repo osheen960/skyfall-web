@@ -696,14 +696,16 @@ const Activities = {
       limiter: worst && worst.points >= 6 ? worst.label : 'NONE', deductions };
   },
   brief(a, t, date) {
-    if (!t) return `No usable window for ${a.name.toLowerCase()} on this day. The forecast regrets nothing and neither should you.`;
+    if (!t) return a.group === 'run' ? 'No runnable window today. The sky has filed a restraining order against your trainers. Rest day, by force.' : `No usable window for ${a.name.toLowerCase()} on this day. The forecast regrets nothing and neither should you.`;
     const span = `${hm(t.tee)}–${hm(t.tee + a.hours * HOUR)}`, Q = CATALOG.quips;
     const pl = Voice.line('ACT', t.limiter, 0);
     const pool = (Q[a.group] && Q[a.group][t.limiter]) || Q.any[t.limiter] || Q.any.NONE;
     // Fact (varied wording) + a closer in the personality's voice; combinations change by day, slot and activity.
     const P = Voice.persona(), facts = (CATALOG.actfact || {})[t.limiter] || [], kick = (P && P.lines && P.lines.KICK && P.lines.KICK.ANY) || [];
     const closers = [...(pl ? [pl] : []), ...kick], combos = facts.flatMap(f => closers.map(k => f + ' ' + k));
-    const o = combos.length ? (Voice.id === 'deadpan' ? [...combos, ...pool] : combos) : pool;
+    // Running gets its own extra-unhinged pool every time, in every voice (persona closer appended for non-default voices).
+    const o = a.group === 'run' ? (Voice.id === 'deadpan' || !closers.length ? pool : pool.flatMap(l => closers.map(k => l + ' ' + k)))
+      : combos.length ? (Voice.id === 'deadpan' ? [...combos, ...pool] : combos) : pool;
     const hid = [...a.id].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) | 0, 0);
     const line = o[fmod(Math.floor(T(date + 'T00:00') / DAY) * 7919 + new Date(t.tee).getUTCHours() * 104729 + hid * 31, o.length)]
       .replaceAll('{N}', a.name).replaceAll('{n}', a.name.toLowerCase()).replaceAll('{pop}', t.pop).replaceAll('{mm}', f1(t.mm))
