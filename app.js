@@ -560,23 +560,36 @@ function runCalc(root) {
   };
   setTimeout(next, 500);
 }
+function golfBag() { const b = Store.get('golfBag', null); return b && b.clubs && b.clubs.length === BallFlight.CLUBS.length ? b : BallFlight.defaultBag('male'); }
 function flight(t) {
-  const ac = AC(), temp = isNaN(t.tMin) ? NaN : (t.tMin + t.tMax) / 2, rows = Flight.table(t.wind, temp), gusts = Flight.table(t.gust, temp);
-  const [into, down] = Golf.clubAdjust(t.wind), carry = Golf.carryDelta(temp), d = rows[0], maxC = Math.max(d.down, d.base);
-  const W = 320, H = 110, base = H - 4;
+  const ac = AC(), temp = isNaN(t.tMin) ? NaN : (t.tMin + t.tMax) / 2, src = golfSource() || S.w, elev = (src && src.elev) || 0;
+  const bag = golfBag(), heading = Store.get('golfHeading', -1), hd = heading >= 0 ? heading : null;
+  const env = { t: temp, rh: isNaN(t.rh) ? undefined : t.rh, pMsl: isNaN(t.pres) ? undefined : t.pres, elev, from: t.dir };
+  const tb = BallFlight.table(bag, { ...env, wind: t.wind, heading: hd });
+  const first = bag.clubs.findIndex(c => c.on), gb = BallFlight.table({ ...bag, clubs: bag.clubs.map((c, i) => ({ ...c, on: i === first })) }, { ...env, wind: t.gust });
+  const d = tb.rows[0] || { calm: 1, into: 1, down: 1, apex: 0, club: '' }, maxC = Math.max(d.down, d.calm, d.into, 1);
+  const W = 320, H = 110, base = H - 4, DIRS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'], cmp = x => DIRS[Math.round(((x % 360) + 360) % 360 / 45) % 8];
   const arc = (c, apex, col, delay) => { const len = W * c / maxC * .96, p = `M0 ${base}Q${(len * .55).toFixed(1)} ${(base - apex * 2).toFixed(1)} ${len.toFixed(1)} ${base}`;
     return `<path d="${p}" stroke="${col}" stroke-opacity=".8" stroke-width="1.5" fill="none" stroke-linecap="round"/><circle r="3" fill="${col}"><animateMotion dur="2.86s" begin="-${delay}s" repeatCount="indefinite" path="${p}"/></circle><line x1="${len}" x2="${len}" y1="${base - 6}" y2="${base}" stroke="${col}" stroke-opacity=".5"/>`; };
   const lefty = S.hand === 'L', from = compass16(t.dir);
   const notes = `WIND FROM ${from}. FOR A ${lefty ? 'LEFT-HANDER' : 'RIGHT-HANDER'}, A LEFT-TO-RIGHT WIND (FROM YOUR LEFT AT ADDRESS) FEEDS ${lefty ? 'A DRAW' : 'THE SLICE'}; RIGHT-TO-LEFT (FROM YOUR RIGHT) FEEDS ${lefty ? 'THE SLICE' : 'A DRAW'}. INTO A SLICE WIND, AIM INTO IT AND LET IT RIDE BACK. ON A HOLE PLAYING TOWARD THE ${from}, YOU'RE INTO IT: TEE IT LOWER, CLUB UP, SWING SMOOTHER.`;
-  return panel(`Ball flight // ${hm(t.tee)}`, 'G-03', `<div style="display:flex">${readout('Into wind', `+${Golf.clubs(into)} club`, AMBER, 'flex:1')}${readout('Downwind', `−${Golf.clubs(down)} club`, GOOD, 'flex:1')}${readout('Temp carry', `${carry >= 0 ? '+' : '−'}${Math.abs(carry)} m`, INK, 'flex:1')}</div>
-      <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:110px;margin-top:12px" preserveAspectRatio="none"><line x1="0" y1="${base}" x2="${W}" y2="${base}" stroke="${rgba(ac, .3)}"/>${arc(d.base, H * .36, INK, 0)}${arc(d.into, H * .44, AMBER, .94)}${arc(d.down, H * .30, GOOD, 1.9)}</svg>
-      <div class="m" style="display:flex;font-size:8px;margin-top:4px"><span style="flex:1" class="ink">● CALM</span><span style="flex:1" class="amber">● INTO</span><span style="flex:1" class="good">● DOWN</span><span class="faint">DRIVER CARRY</span></div>`, { key: 'gflight', i: 0 })
-    + panel('Carry table // metres', 'G-05', `<div class="ctab"><div class="r th" style="height:auto;padding-bottom:4px"><span class="m" style="font-size:calc(8px * var(--ls))">CLUB</span><span class="m" style="font-size:calc(8px * var(--ls))">CALM</span><span class="m" style="font-size:calc(8px * var(--ls))">INTO</span><span class="m" style="font-size:calc(8px * var(--ls))">DOWN</span><span class="m" style="font-size:calc(8px * var(--ls))">X-DRIFT</span></div>
-      ${rows.map((r, i) => `<div class="r reveal ${seen.has('gcarry') ? 'seen' : ''}" style="--r:${i}"><span class="mono11 ink" style="font-weight:400">${r.club}</span><span style="font-weight:500;color:var(--dim)">${r.base}</span><span class="amber">${r.into}</span><span class="good">${r.down}</span><span style="font-weight:500;color:${ac}">±${r.drift}</span></div>`).join('')}</div>
-      <div class="m" style="font-size:9px;letter-spacing:1px;margin-top:8px;color:${t.gust >= 40 ? AMBER : 'var(--dim)'}">GUSTS ${R(t.gust)} KM/H: DRIVER INTO ${gusts[0].into} M · DRIFT ±${gusts[0].drift} M</div>
-      <div class="tiny" style="margin-top:6px">BASELINE = MID-HANDICAP CALM-AIR CARRY AT 21°C. RULES OF THUMB: −1%/MPH INTO, +0.5%/MPH DOWN, 0.5%/MPH CROSS DRIFT.</div>`, { key: 'gcarry', i: 1 })
+  const dp = tb.air.densityPct, th = l => `<span class="m" style="font-size:calc(8px * var(--ls))">${l}</span>`;
+  return panel(`Air & wind // ${hm(t.tee)}`, 'G-03', `<div style="display:flex">${readout('Air temp', isNaN(temp) ? '--' : R(temp) + '°', INK, 'flex:1')}${readout('Humidity', isNaN(t.rh) ? '--' : R(t.rh) + '%', INK, 'flex:1')}${readout('Pressure', R(tb.air.p) + ' hPa', INK, 'flex:1')}</div>
+      <div style="display:flex;margin-top:8px">${readout('Air density', (dp > 0 ? '+' : '') + dp + '%', dp > 0 ? AMBER : GOOD, 'flex:1')}${readout('Wind', `${R(t.wind)} km/h ${cmp(t.dir)}`, INK, 'flex:1')}${readout('Gusts', `${R(t.gust)} km/h`, t.gust >= 40 ? AMBER : INK, 'flex:1')}</div>
+      <div class="tiny" style="margin-top:8px">DENSER AIR = MORE DRAG = SHORTER. VS STANDARD 21°C · 50% RH · 1013 hPa · ${R(elev)} M ELEVATION.</div>
+      <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:110px;margin-top:12px" preserveAspectRatio="none"><line x1="0" y1="${base}" x2="${W}" y2="${base}" stroke="${rgba(ac, .3)}"/>${arc(d.calm, H * .36, INK, 0)}${arc(d.into, H * .44, AMBER, .94)}${arc(d.down, H * .30, GOOD, 1.9)}</svg>
+      <div class="m" style="display:flex;font-size:8px;margin-top:4px"><span style="flex:1" class="ink">● CALM</span><span style="flex:1" class="amber">● INTO</span><span style="flex:1" class="good">● DOWN</span><span class="faint">${esc(d.club)} · APEX ${d.apex} M</span></div>`, { key: 'gflight', i: 0 })
+    + panel('Carry table // metres', 'G-05', `<div class="tiny">YOUR SHOT HEADS</div><div class="headpick">${[[-1, '—'], ...DIRS.map((x, i) => [i * 45, x])].map(([deg, l]) => `<button data-head="${deg}" aria-pressed="${heading === deg}">${l}</button>`).join('')}</div>
+      <div class="ctab bf ${hd != null ? 'plays' : ''}"><div class="r th" style="height:auto;padding-bottom:4px">${th('CLUB')}${th('BAG')}${th('TODAY')}${th('INTO')}${th('DOWN')}${th('X-DRIFT')}${hd != null ? th('PLAYS') : ''}</div>
+      ${tb.rows.map((r, i) => `<div class="r reveal ${seen.has('gcarry') ? 'seen' : ''}" style="--r:${i}"><span class="mono11 ink" style="font-weight:400">${r.club}</span><span class="faint" style="font-weight:500">${r.stock}</span><span class="ink">${r.calm}</span><span class="amber">${r.into}</span><span class="good">${r.down}</span><span style="font-weight:500;color:${ac}">±${r.drift}</span>${hd != null ? `<span style="color:${ac}">${r.plays}${Math.abs(r.playsDrift) >= 1 ? (r.playsDrift > 0 ? ' R' + r.playsDrift : ' L' + -r.playsDrift) : ''}</span>` : ''}</div>`).join('')}</div>
+      ${gb.rows[0] ? `<div class="m" style="font-size:9px;letter-spacing:1px;margin-top:8px;color:${t.gust >= 40 ? AMBER : 'var(--dim)'}">GUSTS ${R(t.gust)} KM/H: ${gb.rows[0].club} INTO ${gb.rows[0].into} M · DOWN ${gb.rows[0].down} M · DRIFT ±${gb.rows[0].drift} M</div>` : ''}
+      <div class="tiny" style="margin-top:6px">BAG = YOUR CARRY IN STANDARD AIR. TODAY = SAME SWING IN TODAY'S AIR, NO WIND. INTO/DOWN/X-DRIFT = FULL WIND HEAD-ON, BEHIND, ACROSS. PLAYS = THE ACTUAL WIND ANGLE FOR YOUR HEADING. CARRY ONLY; ROLL DEPENDS ON THE GROUND.</div>`, { key: 'gcarry', i: 1 })
+    + panel('Your bag', 'G-04', `<div class="hand"><span class="rl" style="flex:1">PLAYER</span><button data-bagprof="male" aria-pressed="${bag.profile === 'male'}">MALE</button><button data-bagprof="female" aria-pressed="${bag.profile === 'female'}">FEMALE</button></div>
+      <div class="tiny" style="margin-bottom:8px">SETS TYPICAL LAUNCH AND SPIN FOR EACH CLUB (LAUNCH-MONITOR TOUR AVERAGES) AND STARTER CARRIES. SET EACH CLUB TO YOUR OWN CALM-DAY CARRY.</div>
+      <div class="bag">${bag.clubs.map((c, i) => `<div class="br ${c.on ? '' : 'off'}"><button class="bchk" data-bagon="${i}" aria-pressed="${c.on}" aria-label="Use ${c.name}">${c.on ? '✓' : ''}</button><span class="bn">${c.name}</span><button data-bagstep="${i}:-5">−5</button><button data-bagstep="${i}:-1">−</button><span class="bv">${c.carry} m</span><button data-bagstep="${i}:1">+</button><button data-bagstep="${i}:5">+5</button></div>`).join('')}</div>
+      <button class="bagreset" data-bagreset>RESET TO TYPICAL</button>`, { key: 'gbag', i: 2 })
     + panel(lefty ? 'Lefty notes' : 'Righty notes', 'G-06', `<div class="hand"><span class="rl" style="flex:1">PLAYER</span><button data-hand="L" aria-pressed="${lefty}">LEFT-HANDED</button><button data-hand="R" aria-pressed="${!lefty}">RIGHT-HANDED</button></div>
-      <div class="m" style="font-size:9px;line-height:14px;letter-spacing:.5px;color:rgba(var(--inkrgb),.85)">${esc(notes)}</div>`, { key: 'gnotes', i: 2 });
+      <div class="m" style="font-size:9px;line-height:14px;letter-spacing:.5px;color:rgba(var(--inkrgb),.85)">${esc(notes)}</div>`, { key: 'gnotes', i: 3 });
 }
 function teeSheet(g, slot) {
   const ac = AC();
@@ -1054,6 +1067,11 @@ document.body.addEventListener('click', e => {
   if (t.closest('[data-course]')) { cpHits = []; $('#cpq').value = ''; renderCoursePicker(); $('#coursePick').hidden = false; return; }
   const gt = t.closest('[data-gtab]'); if (gt) { S.golfTab = gt.dataset.gtab; renderGolf(); return; }
   const hd = t.closest('[data-hand]'); if (hd) { S.hand = hd.dataset.hand; Store.set('hand', S.hand); renderGolf(); return; }
+  const hdg = t.closest('[data-head]'); if (hdg) { Store.set('golfHeading', +hdg.dataset.head); renderGolf(); return; }
+  const bp = t.closest('[data-bagprof]'); if (bp) { const old = golfBag(), nb = BallFlight.defaultBag(bp.dataset.bagprof); nb.clubs.forEach((c, i) => { c.on = old.clubs[i].on; }); Store.set('golfBag', nb); renderGolf(); return; }
+  const bo = t.closest('[data-bagon]'); if (bo) { const b = golfBag(), c = b.clubs[+bo.dataset.bagon]; c.on = !c.on; Store.set('golfBag', b); renderGolf(); return; }
+  const bs = t.closest('[data-bagstep]'); if (bs) { const [i, d] = bs.dataset.bagstep.split(':').map(Number), b = golfBag(); b.clubs[i].carry = Math.max(10, Math.min(350, b.clubs[i].carry + d)); Store.set('golfBag', b); renderGolf(); return; }
+  if (t.closest('[data-bagreset]')) { Store.set('golfBag', BallFlight.defaultBag(golfBag().profile)); renderGolf(); return; }
   if (t.id === 'keySave') {
     const k = ($('#keyIn').value || '').trim();
     if (!GOOGLE_KEY.test(k)) { S.pollenError = "That isn't a Google API key (they start with AIza)."; renderAir(); return; }

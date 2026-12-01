@@ -128,7 +128,7 @@ const OM = {
       sunrise: T(d.sunrise[i]), sunset: T(d.sunset[i]), uvMax: dv('uv_index_max', i), popMax: dv('precipitation_probability_max', i),
       precipSum: dv('precipitation_sum', i), windMax: dv('wind_speed_10m_max', i), gustMax: dv('wind_gusts_10m_max', i),
     })).filter(x => x.date >= today);
-    return { current, hourly, daily, fetchedAt, off: j.utc_offset_seconds || 0, lat: j.latitude, lon: j.longitude, obs: null };
+    return { current, hourly, daily, fetchedAt, off: j.utc_offset_seconds || 0, lat: j.latitude, lon: j.longitude, elev: j.elevation || 0, obs: null };
   },
   parseAir(j) {
     const c = j.current || {}, daily = {};
@@ -261,6 +261,7 @@ const Air = {
 };
 
 /* ---------- golf ---------- */
+const avgOf = a => { const v = a.filter(x => x != null && !isNaN(x)); return v.length ? v.reduce((p, q) => p + q, 0) / v.length : NaN; };
 const Golf = {
   ROUND: 4,
   defaultDay(w) { const t = w.current.time; const add = (6 - dow(t) + 7) % 7; return dkey(t + add * DAY); },
@@ -288,7 +289,8 @@ const Golf = {
     const score = Math.max(0, Math.min(100, 100 - deductions.reduce((a, d) => a + d.points, 0)));
     const worst = deductions.slice().sort((a, b) => b.points - a.points)[0];
     return { tee: hours[0].time, score, tMin, tMax, wind, gust, dir: hours[hours.length >> 1].dir, pop, mm, uv, storm,
-      limiter: worst && worst.points >= 6 ? worst.label : 'NONE', deductions };
+      limiter: worst && worst.points >= 6 ? worst.label : 'NONE', deductions,
+      rh: avgOf(hours.map(h => h.humidity)), pres: avgOf(hours.map(h => h.pressure)) };
   },
   day(w, date) {
     const d = dayOf(w, date); if (!d) return { date, windows: [], best: null };
