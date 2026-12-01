@@ -48,6 +48,7 @@ const Voicebox = {
         if (r.status === 429) { quota = quota || (j.error?.message || 'quota'); Store.set('skip_' + m, Date.now()); }
         if (!r.ok) { const er = new Error(`${m}: ${j.error?.message || 'HTTP ' + r.status}`); first = first || er; if (r.status === 401 || r.status === 403 || /API key/.test(er.message)) throw er; if (pref === m) Store.del('gModel'); continue; }
         const text = (j.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('');
+        if (j.candidates?.[0]?.finishReason === 'MAX_TOKENS') { first = first || new Error(m + ': cut off'); continue; }
         if (!text.trim()) continue;
         Store.set('gModel', m); return text;
       } catch (e) { first = first || e; if (/API key|PERMISSION/.test(e.message)) throw e; }
@@ -169,7 +170,7 @@ const ActFresh = {
   busy: {},
   get(a, t, date) {
     if (!VoiceKeys.gemini || !t) return null;
-    const k = 'act4_' + SkyPrefs.persona + '_' + a.id + '_' + date + '_' + t.tee + '_' + t.score;
+    const k = 'act5_' + SkyPrefs.persona + '_' + a.id + '_' + date + '_' + t.tee + '_' + t.score;
     const c = Store.get(k, null); if (c) return c;
     if (this.busy[k]) return null; this.busy[k] = true;
     const hm = ms => new Date(ms).toISOString().slice(11, 16);
@@ -179,7 +180,7 @@ const ActFresh = {
     const sys = `You write the one-line activity briefing on the Skyfall weather console.\n${Voicebox.style()}\nRules: 14 to 34 words, in the persona's voice and humour, about this specific activity and these exact conditions; name what limits it and what to do about it. Match the grade: score 85+ means a genuinely good window, so say it is good (the sarcasm targets the sky, fate or the universe, not the conditions being bad); 60-84 is workable with a catch; under 60 is poor. Every image must belong to THIS activity: no referees, goalposts, fairways, pitches or kit from other sports unless the activity is that sport. This time, frame the joke like ${angle} (still in the persona's voice). Use only the numbers given. Plain text, no emojis, no markdown, no time range.` + (['running', 'trailrunning'].includes(a.id) ? `\nOVERRIDE FOR RUNNING (this beats the tone rules above): maximum sarcasm, fully unhinged. Be feral, theatrical and absurd: wild exaggeration, mock-epic stakes, the pavement and sky as personal enemies, running itself as a deranged life choice. Every sentence should be a joke; no plain advice sentences. Still give the real limiter and one practical move, buried inside the chaos. Aim it at the sky, the ground, physics and running itself; never insult, mock or belittle the reader. Example energy (do not copy): 'The sky is crying 4 mm on you specifically. Gravel path, shorter stride, and let the trails drown alone.'` : '') + (recent.length ? `\nDo NOT reuse any joke, image or phrase from these recent lines:\n- ${recent.join('\n- ')}` : '');
     const ded = (t.deductions || []).map(d => `${d.label} -${d.points}`).join('; ');
     const p = `Activity: ${a.name}. Date: ${date}. Start ${hm(t.tee)} for ${a.hours}h. Score ${t.score}/100 (${t.score >= 85 ? 'good window' : t.score >= 60 ? 'workable' : 'poor'}). Temp ${Math.round(t.tMin)}-${Math.round(t.tMax)}C, rain chance ${t.pop}% (${(t.mm || 0).toFixed(1)}mm), wind ${Math.round(t.wind)} gusting ${Math.round(t.gust)}km/h, UV ${Math.round(t.uv)}, storm ${!!t.storm}. Main limiter: ${t.limiter}. Deductions: ${ded || 'none'}.`;
-    Voicebox.gemini(sys, p, { temp: ['running', 'trailrunning'].includes(a.id) ? 1.25 : 1 }).then(x => { const v = x.replace(/[*#_`]/g, '').replace(/\s+/g, ' ').trim(); if (v.length > 8) { Store.set(k, v); Store.set('recentAct', [...(Store.get('recentAct', []) || []), v].slice(-12)); window.dispatchEvent(new Event('skyfall:refresh')); } }).catch(() => {}).finally(() => { delete this.busy[k]; });
+    Voicebox.gemini(sys, p, { temp: ['running', 'trailrunning'].includes(a.id) ? 1.25 : 1 }).then(x => { const v = x.replace(/[*#_`]/g, '').replace(/\s+/g, ' ').trim(); if (v.length > 8 && /[.!?…)"'’”]$/.test(v)) { Store.set(k, v); Store.set('recentAct', [...(Store.get('recentAct', []) || []), v].slice(-12)); window.dispatchEvent(new Event('skyfall:refresh')); } }).catch(() => {}).finally(() => { delete this.busy[k]; });
     return null;
   },
 };
@@ -195,12 +196,12 @@ const BriefFresh = {
   /* Deterministic Gemini call (temperature 0, fixed seed, fixed model order): the phone sends the identical request, so both read the same. */
   async steady(system, prompt, seed) {
     const key = VoiceKeys.gemini; let err;
-    const body = JSON.stringify({ system_instruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { temperature: 1.1, seed, maxOutputTokens: 600 } });
+    const body = JSON.stringify({ system_instruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { temperature: 1.1, seed, maxOutputTokens: 2000 } });
     for (const m of this.STEADY) {
       try {
         const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body }), j = await r.json();
         if (!r.ok) { err = err || new Error(j.error?.message || 'HTTP ' + r.status); if (r.status === 401 || r.status === 403) throw err; continue; }
-        const t = (j.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join(''); if (t.trim()) return t;
+        const t = (j.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join(''); if (t.trim() && j.candidates?.[0]?.finishReason !== 'MAX_TOKENS' && /[.!?…)"'’”]\s*$/.test(t)) return t;
       } catch (e) { err = err || e; if (/API key|PERMISSION/.test(e.message)) throw e; }
     }
     throw err || new Error('No briefing');
