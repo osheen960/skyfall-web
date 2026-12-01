@@ -561,6 +561,14 @@ function runCalc(root) {
   setTimeout(next, 500);
 }
 function golfBag() { const b = Store.get('golfBag2', null); return b && b.clubs && b.clubs.length === BallFlight.CLUBS.length ? b : BallFlight.defaultBag('female'); }
+function terrainPanel(w, t, act) {
+  const a = Terrain.advise(w, t.tee, Math.max(1, act.hours), act.id === 'trailrunning'), ac = AC(), vc = v => v === 'GOOD' ? GOOD : v === 'OK' ? AMBER : '#FF5A4E';
+  return panel(`Terrain // ${hm(t.tee)}`, 'R-01', `<div class="tiny">BEST SURFACE</div><div style="font:600 22px var(--fd),system-ui,sans-serif;color:${ac};margin-top:2px">${a.best.name}</div>
+    <div style="font-size:13px;line-height:19px;color:rgba(var(--inkrgb),.9);margin:4px 0 10px">${esc(a.best.why)}</div>
+    ${a.surfaces.slice(1).map((s, i) => `<div class="reveal seen" style="--r:${i};display:flex;gap:8px;padding:5px 0;align-items:flex-start"><div style="flex:1"><div class="m ink" style="font-size:10px;letter-spacing:1px">${s.name}</div><div style="font-size:12px;line-height:17px;color:var(--dim)">${esc(s.why)}</div></div><span class="m" style="font-size:9px;letter-spacing:1px;color:${vc(s.verdict)};border:1px solid ${vc(s.verdict)};padding:3px 6px">${s.verdict}</span></div>`).join('')}
+    <div class="tiny" style="margin-top:10px">SHOES</div><div style="font-size:13px;line-height:19px">${esc(a.shoes)}</div>
+    <div class="tiny" style="margin-top:10px">ROUTE</div>${a.tips.map(x => `<div style="font-size:13px;line-height:19px;color:rgba(var(--inkrgb),.9)">· ${esc(x)}</div>`).join('')}`, { key: 'terrain', i: 1 });
+}
 function howPanel(t) {
   const ac = AC(), temp = isNaN(t.tMin) ? NaN : (t.tMin + t.tMax) / 2, src = golfSource() || S.w, elev = (src && src.elev) || 0, bag = golfBag(), hg = Store.get('golfHeading', -1), hd = hg >= 0 ? hg : null;
   const rs = BallFlight.explain(bag, { t: temp, rh: isNaN(t.rh) ? undefined : t.rh, pMsl: isNaN(t.pres) ? undefined : t.pres, elev, wind: t.wind, from: t.dir, heading: hd });
@@ -700,7 +708,7 @@ function renderGolf() {
   const tabs = ['BRIEF', 'SCORE', 'FLIGHT', 'HOW', 'BAG', 'SHEET'].filter(t => isGolf || !['FLIGHT', 'BAG', 'HOW'].includes(t)).map(t => `<button data-gtab="${t}" aria-pressed="${S.golfTab === t}">${t}</button>`).join('');
   const none = panel('No window', null, '<div class="m dim" style="font-size:11px">NO PLAYABLE DAYLIGHT WINDOW IN FORECAST RANGE</div>', { key: 'nowin', i: 0 });
   let body = '', up = null;
-  if (S.golfTab === 'BRIEF') { up = uplink(g.date, slot, g); body = up.html + scoreSummary(g.date, slot, g, 1); }
+  if (S.golfTab === 'BRIEF') { up = uplink(g.date, slot, g); body = up.html + (slot && ['running', 'trailrunning'].includes(act.id) ? terrainPanel(gw, slot, act) : '') + scoreSummary(g.date, slot, g, 1); }
   else if (S.golfTab === 'SCORE') body = slot ? breakdown(slot) : none;
   else if (S.golfTab === 'FLIGHT') body = slot ? flight(slot) : none;
   else if (S.golfTab === 'BAG') body = bagPanel();
