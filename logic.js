@@ -596,9 +596,7 @@ function tempColor(t) {
 /* ---------- activities (mirror of Android data/Catalog.kt Activities) ---------- */
 /* Best running surface for a window (mirrors Android data/Terrain.kt; keep in step). */
 const Terrain = {
-  BASE: [['road', 'ROAD / ASPHALT', 80, 'Even and grippy, and a little softer than concrete.'], ['path', 'FOOTPATH / CONCRETE', 66, 'The hardest surface there is: fine for short runs, rough on shins over distance.'],
-    ['gravel', 'GRAVEL PATH', 78, 'Forgiving underfoot and drains fast; loose stones on corners.'], ['trail', 'DIRT TRAIL', 80, 'Softest on the legs and usually shaded; roots and rocks keep you honest.'],
-    ['grass', 'GRASS / OVAL', 72, 'Softest of all, but uneven, so ankles work overtime.'], ['track', 'RUNNING TRACK', 82, 'Measured, flat and springy: ideal for intervals.'], ['tread', 'TREADMILL', 45, 'Indoors, controlled and spiritually bankrupt.']],
+  BASE: [['road', 'ROAD / ASPHALT', 80], ['path', 'FOOTPATH / CONCRETE', 66], ['gravel', 'GRAVEL PATH', 78], ['trail', 'DIRT TRAIL', 80], ['grass', 'GRASS / OVAL', 72], ['track', 'RUNNING TRACK', 82], ['tread', 'TREADMILL', 45]],
   advise(w, tee, hours, trail) {
     let win = w.hourly.filter(h => h.time >= tee && h.time < tee + Math.max(1, hours) * HOUR); if (!win.length) win = w.hourly.slice(0, 1);
     const before = w.hourly.filter(h => h.time < tee && h.time >= tee - 12 * HOUR);
@@ -607,36 +605,33 @@ const Terrain = {
     const wind = win.reduce((a, h) => a + h.wind, 0) / win.length, gust = Math.max(...win.map(h => h.gust)), uv = Math.max(...win.map(h => h.uv || 0));
     const rhs = win.map(h => h.humidity).filter(x => x != null && !isNaN(x)), rh = rhs.length ? rhs.reduce((a, b) => a + b, 0) / rhs.length : 60, storm = win.some(h => h.code >= 95 && h.code <= 99);
     const d = w.daily.find(x => tee >= x.ms && tee < x.ms + DAY), night = !!d && (tee < d.sunrise || tee + 30 * MIN > d.sunset);
+    // Unhinged copy from CATALOG.terrain; the variant rotates by day and hour (same pick as Android Terrain.kt).
+    const lt = new Date(tee), epochDay = Math.floor(Date.UTC(lt.getFullYear(), lt.getMonth(), lt.getDate()) / DAY), hr = lt.getHours();
+    const vars = { mm: R(rainBefore + mm), t: R(tMax), tmin: R(tMin), wind: R(wind), gust: R(gust), uv: R(uv) };
+    const say = key => { const arr = (CATALOG.terrain || {})[key]; if (!arr || !arr.length) return key;
+      const hc = [...key].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) | 0, 0);
+      return arr[fmod(epochDay * 7 + hr + hc, arr.length)].replace(/\{(\w+)\}/g, (m, k) => vars[k] ?? m); };
     const wetNow = mm >= 0.5 || pop >= 50, wetGround = wetNow || rainBefore >= 2, soaked = rainBefore + mm >= 10, hot = tMax >= 28, vhot = tMax >= 33, icy = tMin <= 2 && (wetGround || rh >= 85), windy = wind >= 30 || gust >= 50;
     const score = Object.fromEntries(this.BASE.map(b => [b[0], b[2]])), why = {};
-    const adj = (id, dd, r) => { score[id] += dd; (why[id] = why[id] || []).push([Math.abs(dd), r]); };
-    if (trail) adj('trail', 10, "It's a trail run. Obviously.");
+    const adj = (id, dd, k) => { score[id] += dd; (why[id] = why[id] || []).push([Math.abs(dd), k]); };
+    if (trail) adj('trail', 10, 'trailrun');
     if (wetGround) {
-      adj('trail', -35, soaked ? `${R(rainBefore + mm)} mm on the ground: mud, slides and lost shoes.` : 'Wet dirt turns to grease.');
-      adj('grass', -30, 'Wet grass is a slip-and-slide with no fun at the end.'); adj('path', -10, 'Painted lines, metal covers and smooth pavers are ice rinks when wet.');
-      adj('road', -5, 'Asphalt keeps its grip in the wet better than most.'); adj('gravel', -4, 'Gravel drains fast, so it stays runnable after rain.'); adj('track', -8, 'Puddles sit in the lanes; the rubber still grips.');
-      if (soaked) adj('trail', -15, `${R(rainBefore + mm)} mm of recent rain: trails stay muddy for a day.`);
+      adj('trail', -35, soaked ? 'soaked.trail' : 'wet.trail'); adj('grass', -30, 'wet.grass'); adj('path', -10, 'wet.path');
+      adj('road', -5, 'wet.road'); adj('gravel', -4, 'wet.gravel'); adj('track', -8, 'wet.track');
+      if (soaked) adj('trail', -15, 'soaked.trail');
     }
-    if (hot) {
-      adj('road', vhot ? -30 : -20, `Asphalt soaks up sun and radiates it back at you: ${R(tMax)}° feels hotter down there.`); adj('path', vhot ? -25 : -15, `Bare concrete in ${R(tMax)}° heat, no shade.`);
-      adj('track', vhot ? -22 : -12, 'Synthetic tracks get scorching in the sun.'); adj('trail', 10, 'Tree cover keeps it several degrees cooler.'); adj('grass', 4, 'Grass stays cooler than anything paved.'); adj('tread', vhot ? 35 : 10, 'Air-conditioning exists for a reason.');
-    }
-    if (icy) { adj('path', -35, `${R(tMin)}° with moisture: black ice on concrete, bridges and shaded corners.`); adj('road', -25, 'Black ice forms on asphalt first where it\'s shaded.'); adj('track', -20, 'Frost on the lanes: zero grip on the bends.'); adj('grass', 5, 'Frosty grass crunches but grips.'); adj('gravel', 5, 'Gravel gives grip where paving turns to glass.'); adj('tread', 20, 'No ice indoors.'); }
-    if (windy) { adj('track', -10, `Open oval: wind ${R(wind)} km/h, gusts ${R(gust)}, nowhere to hide.`); adj('road', -5, 'Exposed roads catch every gust.'); adj('trail', 6, 'Trees and hills break the wind.'); }
-    if (uv >= 8) { adj('trail', 5, `Shade beats UV ${R(uv)}.`); adj('track', -5, `No shade on a track at UV ${R(uv)}.`); }
-    if (night) { adj('trail', -20, "Trails in the dark: roots you won't see until you're hugging them."); adj('gravel', -8, 'Loose surface in poor light.'); adj('road', 3, 'Lit streets are the safe bet after dark.'); }
-    if (storm) { this.BASE.forEach(b => { if (b[0] !== 'tread') adj(b[0], -50, 'Lightning in the window. Nothing outdoors is worth that.'); }); adj('tread', 55, 'Storm outside. Treadmill wins by forfeit.'); }
-    const surfaces = this.BASE.map(([id, name, , dry]) => { const sc = Math.max(0, Math.min(100, R(score[id]))), r = (why[id] || []).sort((a, b) => b[0] - a[0])[0];
-      return { id, name, score: sc, verdict: sc >= 75 ? 'GOOD' : sc >= 55 ? 'OK' : 'AVOID', why: r ? r[1] : dry }; }).sort((a, b) => b.score - a.score);
-    const shoes = icy ? "Grippy trail shoes; microspikes if there's frost on the ground." : wetGround && (trail || ['trail', 'gravel'].includes(surfaces[0].id)) ? 'Trail shoes with deep lugs.'
-      : wetGround ? 'Road shoes with a grippy outsole. Leave the bald pair at home.' : hot ? 'Light, breathable shoes and thin socks.' : trail ? 'Trail shoes.' : 'Road shoes on hard surfaces, trail shoes off-road.';
+    if (hot) { adj('road', vhot ? -30 : -20, 'hot.road'); adj('path', vhot ? -25 : -15, 'hot.path'); adj('track', vhot ? -22 : -12, 'hot.track'); adj('trail', 10, 'hot.trail'); adj('grass', 4, 'hot.grass'); adj('tread', vhot ? 35 : 10, 'hot.tread'); }
+    if (icy) { adj('path', -35, 'icy.path'); adj('road', -25, 'icy.road'); adj('track', -20, 'icy.track'); adj('grass', 5, 'icy.grass'); adj('gravel', 5, 'icy.gravel'); adj('tread', 20, 'icy.tread'); }
+    if (windy) { adj('track', -10, 'wind.track'); adj('road', -5, 'wind.road'); adj('trail', 6, 'wind.trail'); }
+    if (uv >= 8) { adj('trail', 5, 'uv.trail'); adj('track', -5, 'uv.track'); }
+    if (night) { adj('trail', -20, 'night.trail'); adj('gravel', -8, 'night.gravel'); adj('road', 3, 'night.road'); }
+    if (storm) { this.BASE.forEach(b => { if (b[0] !== 'tread') adj(b[0], -50, 'storm.out'); }); adj('tread', 55, 'storm.tread'); }
+    const surfaces = this.BASE.map(([id, name]) => { const sc = Math.max(0, Math.min(100, R(score[id]))), r = (why[id] || []).slice().sort((a, b) => b[0] - a[0])[0];
+      return { id, name, score: sc, verdict: sc >= 75 ? 'GOOD' : sc >= 55 ? 'OK' : 'AVOID', why: say(r ? r[1] : 'dry.' + id) }; }).sort((a, b) => b.score - a.score);
+    const shoes = say(icy ? 'shoes.icy' : wetGround && (trail || ['trail', 'gravel'].includes(surfaces[0].id)) ? 'shoes.wettrail' : wetGround ? 'shoes.wet' : hot ? 'shoes.hot' : trail ? 'shoes.trail' : 'shoes.any');
     const tips = [];
-    if (hot) tips.push('Run the cool end of the day and stick to shade: asphalt stays hot long after sunset.');
-    if (wetGround) tips.push('Shorten your stride on corners and avoid painted lines and metal covers.');
-    if (icy) tips.push('Bridges and shaded corners freeze first. Slow down there.');
-    if (windy) tips.push('Start into the wind and come home with it behind you.');
-    if (night) tips.push('Pick lit roads and wear something reflective.');
-    if (!tips.length) tips.push('No surface drama today. Concrete is still hardest on your legs, so save it for short runs.');
+    if (hot) tips.push(say('tip.hot')); if (wetGround) tips.push(say('tip.wet')); if (icy) tips.push(say('tip.icy')); if (windy) tips.push(say('tip.wind')); if (night) tips.push(say('tip.night'));
+    if (!tips.length) tips.push(say('tip.none'));
     return { best: surfaces[0], surfaces, shoes, tips };
   },
 };
