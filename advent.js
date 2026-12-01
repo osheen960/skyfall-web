@@ -408,6 +408,10 @@ const Advent = (() => {
     'Peace on earth and goodwill to all: news first told to shepherds on a night shift, so it was always meant for ordinary people. Merry Christmas.',
   ];
 
+  /* Built-in framing in each voice, so the message is always in character even with no AI available. */
+  const VOICE = {"deadpan": {"open": ["Advent, day {n}. Try to contain yourself.", "Door {n}. Behind it: words. Thrilling.", "Day {n}. The calendar insists on joy, so here we are."], "close": ["Merry, allegedly.", "That's the festive portion. Back to staring at the sky.", "Joy has been delivered. No refunds."]}, "rebel": {"open": ["Advent log, day {n}. Shields up, tinsel out.", "Squadron, door {n} is open. Eyes on this.", "Day {n} of the festive run. Hold formation."], "close": ["Stay frosty, pilot.", "Leader out. Mind the mistletoe.", "Now punch it."]}, "seer": {"open": ["The sands foretold door {n}. Listen.", "On the {n}th night the dunes whisper:", "I have gazed into the cocoa. Day {n} speaks:"], "close": ["So it is written in the snow.", "The stars concur. Mostly.", "Go now and be merry, as the prophecy demands."]}, "caddie": {"open": ["Door {n}, then. Here's the read:", "Forty Decembers on the bag, and on day {n} I'll tell you this:", "Day {n}. Keep your head down and listen:"], "close": ["Now swing easy.", "Trust the line. Merry Christmas.", "That's a gimme. Pick it up."]}, "academy": {"open": ["Class, day {n}. Powers off, ears on.", "Advent lesson {n}. No mind-reading, I can tell.", "Day {n} drill, recruits:"], "close": ["Dismissed. Use your gifts responsibly.", "Lesson over. Do not set the tree on fire with your eyes.", "Training complete. Be extraordinary, gently."]}, "survivor": {"open": ["Day {n} in the frozen wastes. Found this note:", "Scavenged door {n}. Worth more than canned beans:", "Day {n}. Radio's crackling. Message reads:"], "close": ["Ration your cheer. Then don't.", "Stay warm. Stay kind. Stay alive.", "Over and out, survivor."]}, "ghostwire": {"open": ["// door_{n} decrypted:", "Ping from the grid, advent node {n}:", "Jacked into day {n}. Payload follows:"], "close": ["// end transmission. merry.exe running.", "Log off and go hug someone. Securely.", "Signal clean. Joy uploaded."]}, "aeronaut": {"open": ["Captain's log, advent day {n}. Steady as she floats:", "All hands, door {n} is open! Hear this:", "Day {n}, altitude festive. The bridge announces:"], "close": ["Full steam to Christmas.", "Mind the ballast and the mince pies.", "Fair winds and warm cocoa, crew."]}};
+  const voiced = (n, persona) => { const v = VOICE[persona] || VOICE.deadpan, i = (n * 7 + persona.length) % 3, j = (n * 5 + 1) % 3; return v.open[i].replaceAll('{n}', n) + ' ' + QUOTES[n - 1] + ' ' + v.close[j]; };
+
   /** Today's advent day (1–25 in December), else 0. */
   const today = () => { const d = new Date(); return d.getMonth() === 11 && d.getDate() <= 25 ? d.getDate() : 0; };
 
@@ -433,6 +437,6 @@ const Advent = (() => {
     return { stop() { stopped = true; clearInterval(iv); if (h) h.stop(); } };
   }
 
-  return { TITLES, QUOTES, title: (d) => TITLES[d - 1] || '', quote: (d) => QUOTES[d - 1] || '', today, mount, ready, auto };
+  return { TITLES, QUOTES, title: (d) => TITLES[d - 1] || '', quote: (d) => QUOTES[d - 1] || '', voiced, today, mount, ready, auto };
 })();
 if (typeof window !== 'undefined') window.Advent = Advent;
