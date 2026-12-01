@@ -14,7 +14,7 @@ const BallFlight = (() => {
   function station(pMsl, elev) { return pMsl * Math.pow(1 - 2.25577e-5 * (elev || 0), 5.25588); }
 
   /* Drag and lift for a dimpled ball: drag crisis near Re ≈ 75 000, both rising with spin factor S = rω/v. */
-  function coeffs(v, w, mu, rho) { const S = R * w / Math.max(v, 1), Re = rho * v * D / mu; return [0.2 + 0.2 / (1 + Math.exp((Re - 75000) / 9000)) + 0.2 * S, S > 0 ? 0.45 * Math.pow(S, 0.4) : 0]; }
+  function coeffs(v, w, mu, rho) { const S = R * w / Math.max(v, 1), Re = rho * v * D / mu; return [0.2 + 0.2 / (1 + Math.exp((Re - 75000) / 9000)) + 0.25 * S, S > 0 ? 0.5 * Math.pow(S, 0.4) : 0]; }
 
   /**
    * Flies one shot. head > 0: wind into your face (m/s at 10 m); cross > 0: wind from left to right.
@@ -42,7 +42,7 @@ const BallFlight = (() => {
   const CLUBS = ['DRIVER', '3 WOOD', '5 WOOD', 'HYBRID', '3 IRON', '4 IRON', '5 IRON', '6 IRON', '7 IRON', '8 IRON', '9 IRON', 'P WEDGE', 'G WEDGE', 'S WEDGE', 'L WEDGE'];
   const TEMPLATE = {
     male: [[10.9, 2686, 167], [9.2, 3655, 158], [9.4, 4350, 152], [10.2, 4437, 146], [10.4, 4630, 142], [11.0, 4836, 137], [12.1, 5361, 132], [14.1, 6231, 127], [16.3, 7097, 120], [18.1, 7998, 115], [20.4, 8647, 109], [24.2, 9304, 102], [27, 9800, 95], [30, 10200, 88], [33, 10400, 80]],
-    female: [[13.2, 2611, 140], [11.2, 3300, 132], [12.1, 4501, 128], [12.4, 4774, 125], [13.0, 4900, 122], [13.6, 5000, 120], [14.3, 5079, 119], [17.1, 5943, 114], [19.0, 6699, 110], [20.4, 7465, 104], [23.2, 7672, 98], [25.7, 8403, 86], [28, 8800, 80], [31, 9200, 74], [34, 9400, 68]],
+    female: [[13.2, 2611, 140], [12.4, 3700, 132], [12.6, 4501, 128], [12.4, 4774, 125], [13.0, 4900, 122], [13.6, 5000, 120], [14.3, 5079, 119], [17.1, 5943, 114], [19.0, 6699, 110], [20.4, 7465, 104], [23.2, 7672, 98], [25.7, 8403, 86], [28, 8800, 80], [31, 9200, 74], [34, 9400, 68]],
   };
   /* Average carries (m) used for any club you haven't entered: Arccos on-course data (2025–26, 30M+ shots, ~74,000
      golfers; mid-age brackets), converted from total to carry with typical roll. Includes mishits. Women's long irons interpolated. */
@@ -61,7 +61,7 @@ const BallFlight = (() => {
     const key = profile + i + ':' + carry; if (calCache.has(key)) return calCache.get(key);
     const [la0, spin0, bs] = TEMPLATE[profile][i], vt = bs * MPH; let lo = 8, hi = 95, v = vt;
     // Slower players launch higher with nearly the same spin (launch-monitor data across handicaps): +0.2° per mph slower, and relatively more spin.
-    const shape = v => ({ la: Math.min(la0 + 9, la0 + Math.max(0, (vt - v) / MPH) * 0.2), rpm: spin0 * Math.max(1, Math.pow(vt / v, 0.35)) });
+    const shape = v => ({ la: Math.min(la0 + 9, la0 + Math.max(0, (vt - v) / MPH) * 0.2), rpm: spin0 * Math.max(1, vt / v) });
     for (let k = 0; k < 28; k++) { v = (lo + hi) / 2; const sh = shape(v), c = fly(v, sh.la, sh.rpm, STD, 0, 0, 0.01).carry; if (c < carry) lo = v; else hi = v; }
     const out = { v, ...shape(v) }; calCache.set(key, out); return out;
   }
@@ -85,6 +85,23 @@ const BallFlight = (() => {
     return { rows, air: { ...air, rho, densityPct: Math.round((rho / rho0 - 1) * 1000) / 10 }, head, cross };
   }
 
-  return { CLUBS, TEMPLATE, AVERAGES, defaultBag, carryOf, density, station, fly, calibrate, table, STD };
+  /**
+   * How each factor moves each club: carry change (m) for +10 °C, +30 % humidity, +500 m elevation, 10 km/h head/tail wind,
+   * and drift (m) for 10 km/h crosswind, all from standard air. Plus today's change split by cause.
+   */
+  function explain(bag, env) {
+    const W10 = 10 / 3.6, air = { t: isNaN(env.t) ? STD.t : env.t, rh: env.rh ?? STD.rh, p: station(env.pMsl ?? STD.p, env.elev ?? 0) };
+    let head = 0, cross = 0; if (env.heading != null && env.from != null) { const a = (env.from - env.heading) * Math.PI / 180, w = (env.wind || 0) / 3.6; head = w * Math.cos(a); cross = -w * Math.sin(a); }
+    return bag.clubs.map((c, i) => ({ c, i })).filter(o => o.c.on).map(({ c, i }) => {
+      const k = calibrate(bag.profile, i, carryOf(bag, i)), f = (a, h = 0, x = 0) => fly(k.v, k.la, k.rpm, a, h, x), base = f(STD), d = r => Math.round((r.carry - base.carry) * 10) / 10;
+      const tOnly = f({ ...STD, t: air.t }), rhOnly = f({ ...STD, rh: air.rh }), pOnly = f({ ...STD, p: air.p }), all = f(air), wind = f(air, head, cross);
+      return { club: c.name, carry: Math.round(base.carry), apex: Math.round(base.apex), land: Math.round(base.land), hang: Math.round(base.hang * 10) / 10, launch: Math.round(k.la * 10) / 10, spin: Math.round(k.rpm / 50) * 50, speed: Math.round(k.v / MPH),
+        warm: d(f({ ...STD, t: STD.t + 10 })), humid: d(f({ ...STD, rh: Math.min(100, STD.rh + 30) })), high: d(f({ ...STD, p: station(STD.p, 500) })),
+        into: d(f(STD, W10)), down: d(f(STD, -W10)), drift: Math.round(Math.abs(f(STD, 0, W10).drift) * 10) / 10,
+        today: { temp: d(tOnly), humid: d(rhOnly), press: d(pOnly), wind: env.heading != null ? Math.round((wind.carry - all.carry) * 10) / 10 : null, total: Math.round(((env.heading != null ? wind : all).carry - base.carry) * 10) / 10 } };
+    });
+  }
+
+  return { CLUBS, TEMPLATE, AVERAGES, defaultBag, carryOf, explain, density, station, fly, calibrate, table, STD };
 })();
 if (typeof module !== 'undefined') module.exports = BallFlight;

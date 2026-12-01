@@ -561,6 +561,31 @@ function runCalc(root) {
   setTimeout(next, 500);
 }
 function golfBag() { const b = Store.get('golfBag2', null); return b && b.clubs && b.clubs.length === BallFlight.CLUBS.length ? b : BallFlight.defaultBag('female'); }
+function howPanel(t) {
+  const ac = AC(), temp = isNaN(t.tMin) ? NaN : (t.tMin + t.tMax) / 2, src = golfSource() || S.w, elev = (src && src.elev) || 0, bag = golfBag(), hg = Store.get('golfHeading', -1), hd = hg >= 0 ? hg : null;
+  const rs = BallFlight.explain(bag, { t: temp, rh: isNaN(t.rh) ? undefined : t.rh, pMsl: isNaN(t.pres) ? undefined : t.pres, elev, wind: t.wind, from: t.dir, heading: hd });
+  if (!rs.length) return panel('No clubs', 'H-00', '<div class="tiny">TICK SOME CLUBS IN THE BAG TAB.</div>', { key: 'hnone', i: 0 });
+  const sg = x => (x > 0.05 ? '+' : x < -0.05 ? '−' : '') + Math.abs(x).toFixed(1), cl = x => x > 0.05 ? GOOD : x < -0.05 ? AMBER : 'var(--dim)';
+  const cell = (v, c) => `<span style="color:${c}">${v}</span>`, lc = n => ({ 'P WEDGE': 'pitching wedge', 'G WEDGE': 'gap wedge', 'S WEDGE': 'sand wedge', 'L WEDGE': 'lob wedge' })[n] || n.toLowerCase();
+  const amt = x => Math.abs(x) < 0.5 ? 'less than half a metre' : `${sg(x)} m`;
+  const tbl = (head, rows, cls) => `<div class="htab ${cls}"><div class="r th">${head.map(h => `<span>${h}</span>`).join('')}</div>${rows.map((r, i) => `<div class="r reveal seen" style="--r:${i}">${r.join('')}</div>`).join('')}</div>`;
+  const d = rs[0], mid = rs.find(r => r.club === '7 IRON') || rs[rs.length >> 1], we = rs[rs.length - 1];
+  const para = (h, b) => `<div class="m" style="font-size:9px;letter-spacing:1.5px;color:${ac};margin:12px 0 4px">${h}</div><div style="font-size:13px;line-height:19px;color:rgba(var(--inkrgb),.88)">${b}</div>`;
+  return panel(`Today, by cause // ${hm(t.tee)}`, 'H-01', tbl(['CLUB', 'TEMP', 'HUMID', 'PRESS', ...(hd != null ? ['WIND'] : []), 'TOTAL'], rs.map(r => [`<span class="mono11 ink">${r.club}</span>`, cell(sg(r.today.temp), cl(r.today.temp)), cell(sg(r.today.humid), cl(r.today.humid)), cell(sg(r.today.press), cl(r.today.press)), ...(hd != null ? [cell(sg(r.today.wind), cl(r.today.wind))] : []), cell(sg(r.today.total), cl(r.today.total))]), hd != null ? 'c6' : 'c5')
+      + `<div class="tiny" style="margin-top:6px">METRES OF CARRY VS YOUR BAG NUMBER (STANDARD AIR). ${hd == null ? 'PICK YOUR SHOT HEADING IN FLIGHT TO ADD THE WIND COLUMN.' : 'WIND = THE REAL WIND ANGLE FOR YOUR HEADING.'}</div>`, { key: 'h1', i: 0 })
+    + panel('Sensitivity // per club', 'H-02', tbl(['CLUB', '+10°C', '+30%RH', '+500M', '10 INTO', '10 DOWN', '10 X'], rs.map(r => [`<span class="mono11 ink">${r.club}</span>`, cell(sg(r.warm), cl(r.warm)), cell(sg(r.humid), cl(r.humid)), cell(sg(r.high), cl(r.high)), cell(sg(r.into), cl(r.into)), cell(sg(r.down), cl(r.down)), cell('±' + r.drift.toFixed(1), ac)]), 'c7')
+      + '<div class="tiny" style="margin-top:6px">METRES OF CARRY FROM ONE CHANGE AT A TIME, STARTING FROM STANDARD AIR. WIND IN KM/H; X = SIDEWAYS DRIFT IN A CROSSWIND.</div>', { key: 'h2', i: 1 })
+    + panel('Your launch // modelled', 'H-03', tbl(['CLUB', 'MPH', 'LAUNCH', 'SPIN', 'APEX', 'LAND', 'HANG'], rs.map(r => [`<span class="mono11 ink">${r.club}</span>`, cell(r.speed, INK), cell(r.launch + '°', INK), cell(r.spin, INK), cell(r.apex + 'm', 'var(--dim)'), cell(r.land + '°', 'var(--dim)'), cell(r.hang + 's', 'var(--dim)')]), 'c7')
+      + `<div class="tiny" style="margin-top:6px">BALL SPEED SOLVED SO EACH CLUB CARRIES YOUR BAG DISTANCE; LAUNCH AND SPIN FROM ${bag.profile.toUpperCase()} LAUNCH-MONITOR AVERAGES, ADJUSTED FOR YOUR SPEED.</div>`, { key: 'h3', i: 2 })
+    + panel('What each factor does', 'H-04',
+      para('TEMPERATURE', `Warm air is thinner, so the ball meets less drag (and slightly less lift). It's worth about ${amt(d.warm)} per 10°C on your ${lc(d.club)} and ${amt(mid.warm)} on your ${lc(mid.club)}. A cold ball also comes off the face a touch slower, which the model includes.`)
+      + para('HUMIDITY', `Humid air is lighter, not heavier: water vapour weighs less than the nitrogen and oxygen it replaces. So muggy days help, but barely: ${amt(d.humid)} on your ${lc(d.club)} for +30% humidity. Rain, a wet ball or wet grass cost far more, and aren't modelled.`)
+      + para('PRESSURE AND ALTITUDE', `Air pressure sets how many molecules the ball has to push through. High pressure means heavier air and shorter shots; higher ground means thinner air. 500 m of elevation changes your ${lc(d.club)} by ${amt(d.high)} and your ${lc(mid.club)} by ${amt(mid.high)}. Today's course sits at ${R(elev)} m.`)
+      + para('WIND', `A headwind hurts more than a tailwind helps. Into the wind, airspeed over the ball rises, so drag and lift both grow; the ball climbs, stalls and drops short. Downwind, lift falls away and the ball comes down sooner. On your ${lc(mid.club)}, 10 km/h changes carry by ${amt(mid.into)} into it and ${amt(mid.down)} behind it. Wind is forecast at 10 m up and is slower near the ground, so the model strengthens it with height: high shots feel more wind than low ones.`)
+      + para('CROSSWIND', `A crosswind pushes the ball sideways for its whole hang time, so longer flights drift more: about ±${d.drift.toFixed(1)} m on your ${lc(d.club)} and ±${we.drift.toFixed(1)} m on your ${lc(we.club)} per 10 km/h.`)
+      + para('SPIN AND LAUNCH', `Backspin makes lift (the Magnus effect), which holds the ball up. Wedges spin hardest (about ${we.spin} rpm for your ${lc(we.club)}), so they balloon into the wind and land steepest (${we.land}°). Your ${lc(d.club)} spins least (about ${d.spin} rpm), flies flattest and lands at ${d.land}°. Spin fades about 4% each second in the air.`)
+      + para("WHAT ISN'T MODELLED", 'Roll after landing (ground firmness), wet balls or grass, your lie, the tee or green being higher or lower than you, and side spin from a draw or fade. All numbers are carry.'), { key: 'h4', i: 3 });
+}
 function bagPanel() {
   const bag = golfBag();
   return panel('Your bag', 'G-04', `<div class="hand"><span class="rl" style="flex:1">PLAYER</span><button data-bagprof="female" aria-pressed="${bag.profile === 'female'}">FEMALE</button><button data-bagprof="male" aria-pressed="${bag.profile === 'male'}">MALE</button></div>
@@ -653,7 +678,7 @@ function renderGolf() {
   const sw = Prefs.activities.length > 1 ? `<div class="hs" style="gap:6px">${Prefs.activities.map(id => { const a = Activities.find(id); return a ? `<button class="actsw" data-act="${id}" aria-pressed="${id === act.id}">${esc(a.name.toUpperCase())}</button>` : ''; }).join('')}</div>` : '';
   const course = isGolf && nearCourse(), gw = course ? S.golfW : S.w;
   if (S.golfFor !== act.id) { S.golfFor = act.id; S.golfDay = null; S.golfSlot = null; }
-  if (!isGolf && (S.golfTab === 'FLIGHT' || S.golfTab === 'BAG')) S.golfTab = 'BRIEF';
+  if (!isGolf && ['FLIGHT', 'BAG', 'HOW'].includes(S.golfTab)) S.golfTab = 'BRIEF';
   const banner = ready => `<div class="banner"><i class="${ready ? '' : 'wait'}"></i><div><div class="m ac" style="font-size:10px;letter-spacing:1.5px">COURSE LOCK · ${esc(COURSE.name.toUpperCase())}</div>
     <div class="m faint" style="font-size:8px;letter-spacing:1px">${ready ? `${esc(COURSE.region.toUpperCase())} · ${Math.abs(COURSE.lat).toFixed(3)}°${COURSE.lat < 0 ? 'S' : 'N'} ${Math.abs(COURSE.lon).toFixed(3)}°${COURSE.lon < 0 ? 'W' : 'E'} · SYNC T+${R((Date.now() - S.golfW.fetchedAt) / MIN)}M` : 'ACQUIRING COURSE FORECAST…'}</div></div><button class="bchg" data-course>CHANGE ›</button></div>`;
   const actBanner = () => `<div class="banner"><i style="background:var(--ac)"></i><div><div class="m ac" style="font-size:10px;letter-spacing:1.5px">${esc(act.name.toUpperCase())} // ${esc((S.place ? S.place.name : 'Your location').toUpperCase())}</div>
@@ -669,13 +694,14 @@ function renderGolf() {
   const cvs = custom ? hm(custom.tee) : '';
   const setTee = `<label class="tee ${custom ? 'set' : ''}" aria-pressed="${!!custom}" style="border-color:${rgba(ac, .5)}"><span class="l ac">${custom ? cvs : isGolf ? 'SET TEE' : 'SET START'}</span><span class="v" style="color:${custom ? scoreColor(custom.score) : ac}">${custom ? custom.score : '⌚'}</span><input type="time" id="customTee" value="${cvs || (slot ? hm(slot.tee) : '08:00')}" aria-label="Set your own ${isGolf ? 'tee' : 'start'} time"></label>`;
   const tees = setTee + g.windows.map(t => `<button class="tee" data-tee="${t.tee}" aria-pressed="${t === slot}" style="border-color:${rgba(scoreColor(t.score), .35)}"><span class="l">${hm(t.tee)}${t === g.best ? '◆' : ''}</span><span class="v" style="color:${scoreColor(t.score)}">${t.score}</span></button>`).join('');
-  const tabs = ['BRIEF', 'SCORE', 'FLIGHT', 'BAG', 'SHEET'].filter(t => isGolf || (t !== 'FLIGHT' && t !== 'BAG')).map(t => `<button data-gtab="${t}" aria-pressed="${S.golfTab === t}">${t}</button>`).join('');
+  const tabs = ['BRIEF', 'SCORE', 'FLIGHT', 'HOW', 'BAG', 'SHEET'].filter(t => isGolf || !['FLIGHT', 'BAG', 'HOW'].includes(t)).map(t => `<button data-gtab="${t}" aria-pressed="${S.golfTab === t}">${t}</button>`).join('');
   const none = panel('No window', null, '<div class="m dim" style="font-size:11px">NO PLAYABLE DAYLIGHT WINDOW IN FORECAST RANGE</div>', { key: 'nowin', i: 0 });
   let body = '', up = null;
   if (S.golfTab === 'BRIEF') { up = uplink(g.date, slot, g); body = up.html + scoreSummary(g.date, slot, g, 1); }
   else if (S.golfTab === 'SCORE') body = slot ? breakdown(slot) : none;
   else if (S.golfTab === 'FLIGHT') body = slot ? flight(slot) : none;
   else if (S.golfTab === 'BAG') body = bagPanel();
+  else if (S.golfTab === 'HOW') body = slot ? howPanel(slot) : none;
   else body = teeSheet(g, slot);
   el.innerHTML = `<div class="col" style="gap:10px">${sw}${course ? banner(true) : generic()}<div class="hs" data-chips="golf" style="gap:8px">${chips}</div><div class="hs">${tees}</div><div class="seg">${tabs}</div>${body}</div>`;
   mountPanels(el);
