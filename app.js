@@ -560,7 +560,15 @@ function runCalc(root) {
   };
   setTimeout(next, 500);
 }
-function golfBag() { const b = Store.get('golfBag', null); return b && b.clubs && b.clubs.length === BallFlight.CLUBS.length ? b : BallFlight.defaultBag('male'); }
+function golfBag() { const b = Store.get('golfBag2', null); return b && b.clubs && b.clubs.length === BallFlight.CLUBS.length ? b : BallFlight.defaultBag('female'); }
+function bagPanel() {
+  const bag = golfBag();
+  return panel('Your bag', 'G-04', `<div class="hand"><span class="rl" style="flex:1">PLAYER</span><button data-bagprof="female" aria-pressed="${bag.profile === 'female'}">FEMALE</button><button data-bagprof="male" aria-pressed="${bag.profile === 'male'}">MALE</button></div>
+      <div class="tiny" style="margin-bottom:8px">PROFILE SETS TYPICAL LAUNCH AND SPIN PER CLUB AND THE AVERAGE CARRY USED FOR ANY CLUB YOU HAVEN'T ENTERED (ARCCOS ON-COURSE AVERAGES, CONVERTED TO CARRY). ENTER YOUR OWN CALM-DAY CARRY AND IT'S USED INSTEAD.</div>
+      <div class="bag">${bag.clubs.map((c, i) => { const v = BallFlight.carryOf(bag, i), mine = c.carry != null;
+        return `<div class="br ${c.on ? '' : 'off'}"><button class="bchk" data-bagon="${i}" aria-pressed="${c.on}" aria-label="Use ${c.name}">${c.on ? '✓' : ''}</button><span class="bn">${c.name}</span><button data-bagstep="${i}:-5">−5</button><button data-bagstep="${i}:-1">−</button><span class="bv ${mine ? 'mine' : ''}">${v} m<small>${mine ? 'YOURS' : 'AVG'}</small></span><button data-bagstep="${i}:1">+</button><button data-bagstep="${i}:5">+5</button><button class="bavg" data-bagavg="${i}" ${mine ? '' : 'disabled'}>AVG</button></div>`; }).join('')}</div>
+      <button class="bagreset" data-bagreset>CLEAR ALL MY DISTANCES</button>`, { key: 'gbag', i: 0 });
+}
 function flight(t) {
   const ac = AC(), temp = isNaN(t.tMin) ? NaN : (t.tMin + t.tMax) / 2, src = golfSource() || S.w, elev = (src && src.elev) || 0;
   const bag = golfBag(), heading = Store.get('golfHeading', -1), hd = heading >= 0 ? heading : null;
@@ -581,15 +589,12 @@ function flight(t) {
       <div class="m" style="display:flex;font-size:8px;margin-top:4px"><span style="flex:1" class="ink">● CALM</span><span style="flex:1" class="amber">● INTO</span><span style="flex:1" class="good">● DOWN</span><span class="faint">${esc(d.club)} · APEX ${d.apex} M</span></div>`, { key: 'gflight', i: 0 })
     + panel('Carry table // metres', 'G-05', `<div class="tiny">YOUR SHOT HEADS</div><div class="headpick">${[[-1, '—'], ...DIRS.map((x, i) => [i * 45, x])].map(([deg, l]) => `<button data-head="${deg}" aria-pressed="${heading === deg}">${l}</button>`).join('')}</div>
       <div class="ctab bf ${hd != null ? 'plays' : ''}"><div class="r th" style="height:auto;padding-bottom:4px">${th('CLUB')}${th('BAG')}${th('TODAY')}${th('INTO')}${th('DOWN')}${th('X-DRIFT')}${hd != null ? th('PLAYS') : ''}</div>
-      ${tb.rows.map((r, i) => `<div class="r reveal ${seen.has('gcarry') ? 'seen' : ''}" style="--r:${i}"><span class="mono11 ink" style="font-weight:400">${r.club}</span><span class="faint" style="font-weight:500">${r.stock}</span><span class="ink">${r.calm}</span><span class="amber">${r.into}</span><span class="good">${r.down}</span><span style="font-weight:500;color:${ac}">±${r.drift}</span>${hd != null ? `<span style="color:${ac}">${r.plays}${Math.abs(r.playsDrift) >= 1 ? (r.playsDrift > 0 ? ' R' + r.playsDrift : ' L' + -r.playsDrift) : ''}</span>` : ''}</div>`).join('')}</div>
+      ${tb.rows.map((r, i) => `<div class="r reveal ${seen.has('gcarry') ? 'seen' : ''}" style="--r:${i}"><span class="mono11 ink" style="font-weight:400">${r.club}</span><span class="${r.custom ? 'ink' : 'faint'}" style="font-weight:500">${r.stock}${r.custom ? '' : 'ᵃ'}</span><span class="ink">${r.calm}</span><span class="amber">${r.into}</span><span class="good">${r.down}</span><span style="font-weight:500;color:${ac}">±${r.drift}</span>${hd != null ? `<span style="color:${ac}">${r.plays}${Math.abs(r.playsDrift) >= 1 ? (r.playsDrift > 0 ? ' R' + r.playsDrift : ' L' + -r.playsDrift) : ''}</span>` : ''}</div>`).join('')}</div>
       ${gb.rows[0] ? `<div class="m" style="font-size:9px;letter-spacing:1px;margin-top:8px;color:${t.gust >= 40 ? AMBER : 'var(--dim)'}">GUSTS ${R(t.gust)} KM/H: ${gb.rows[0].club} INTO ${gb.rows[0].into} M · DOWN ${gb.rows[0].down} M · DRIFT ±${gb.rows[0].drift} M</div>` : ''}
+      <div class="tiny" style="margin-top:6px;color:${rgba(ac, .8)}">${bag.profile.toUpperCase()} PROFILE · ${bag.clubs.filter(c => c.on && c.carry != null).length} OF ${bag.clubs.filter(c => c.on).length} CLUBS ENTERED, ᵃ = AVERAGE FOR CLUBS YOU HAVEN'T SET (EDIT IN THE BAG TAB).</div>
       <div class="tiny" style="margin-top:6px">BAG = YOUR CARRY IN STANDARD AIR. TODAY = SAME SWING IN TODAY'S AIR, NO WIND. INTO/DOWN/X-DRIFT = FULL WIND HEAD-ON, BEHIND, ACROSS. PLAYS = THE ACTUAL WIND ANGLE FOR YOUR HEADING. CARRY ONLY; ROLL DEPENDS ON THE GROUND.</div>`, { key: 'gcarry', i: 1 })
-    + panel('Your bag', 'G-04', `<div class="hand"><span class="rl" style="flex:1">PLAYER</span><button data-bagprof="male" aria-pressed="${bag.profile === 'male'}">MALE</button><button data-bagprof="female" aria-pressed="${bag.profile === 'female'}">FEMALE</button></div>
-      <div class="tiny" style="margin-bottom:8px">SETS TYPICAL LAUNCH AND SPIN FOR EACH CLUB (LAUNCH-MONITOR TOUR AVERAGES) AND STARTER CARRIES. SET EACH CLUB TO YOUR OWN CALM-DAY CARRY.</div>
-      <div class="bag">${bag.clubs.map((c, i) => `<div class="br ${c.on ? '' : 'off'}"><button class="bchk" data-bagon="${i}" aria-pressed="${c.on}" aria-label="Use ${c.name}">${c.on ? '✓' : ''}</button><span class="bn">${c.name}</span><button data-bagstep="${i}:-5">−5</button><button data-bagstep="${i}:-1">−</button><span class="bv">${c.carry} m</span><button data-bagstep="${i}:1">+</button><button data-bagstep="${i}:5">+5</button></div>`).join('')}</div>
-      <button class="bagreset" data-bagreset>RESET TO TYPICAL</button>`, { key: 'gbag', i: 2 })
     + panel(lefty ? 'Lefty notes' : 'Righty notes', 'G-06', `<div class="hand"><span class="rl" style="flex:1">PLAYER</span><button data-hand="L" aria-pressed="${lefty}">LEFT-HANDED</button><button data-hand="R" aria-pressed="${!lefty}">RIGHT-HANDED</button></div>
-      <div class="m" style="font-size:9px;line-height:14px;letter-spacing:.5px;color:rgba(var(--inkrgb),.85)">${esc(notes)}</div>`, { key: 'gnotes', i: 3 });
+      <div class="m" style="font-size:9px;line-height:14px;letter-spacing:.5px;color:rgba(var(--inkrgb),.85)">${esc(notes)}</div>`, { key: 'gnotes', i: 2 });
 }
 function teeSheet(g, slot) {
   const ac = AC();
@@ -648,7 +653,7 @@ function renderGolf() {
   const sw = Prefs.activities.length > 1 ? `<div class="hs" style="gap:6px">${Prefs.activities.map(id => { const a = Activities.find(id); return a ? `<button class="actsw" data-act="${id}" aria-pressed="${id === act.id}">${esc(a.name.toUpperCase())}</button>` : ''; }).join('')}</div>` : '';
   const course = isGolf && nearCourse(), gw = course ? S.golfW : S.w;
   if (S.golfFor !== act.id) { S.golfFor = act.id; S.golfDay = null; S.golfSlot = null; }
-  if (!isGolf && S.golfTab === 'FLIGHT') S.golfTab = 'BRIEF';
+  if (!isGolf && (S.golfTab === 'FLIGHT' || S.golfTab === 'BAG')) S.golfTab = 'BRIEF';
   const banner = ready => `<div class="banner"><i class="${ready ? '' : 'wait'}"></i><div><div class="m ac" style="font-size:10px;letter-spacing:1.5px">COURSE LOCK · ${esc(COURSE.name.toUpperCase())}</div>
     <div class="m faint" style="font-size:8px;letter-spacing:1px">${ready ? `${esc(COURSE.region.toUpperCase())} · ${Math.abs(COURSE.lat).toFixed(3)}°${COURSE.lat < 0 ? 'S' : 'N'} ${Math.abs(COURSE.lon).toFixed(3)}°${COURSE.lon < 0 ? 'W' : 'E'} · SYNC T+${R((Date.now() - S.golfW.fetchedAt) / MIN)}M` : 'ACQUIRING COURSE FORECAST…'}</div></div><button class="bchg" data-course>CHANGE ›</button></div>`;
   const actBanner = () => `<div class="banner"><i style="background:var(--ac)"></i><div><div class="m ac" style="font-size:10px;letter-spacing:1.5px">${esc(act.name.toUpperCase())} // ${esc((S.place ? S.place.name : 'Your location').toUpperCase())}</div>
@@ -664,12 +669,13 @@ function renderGolf() {
   const cvs = custom ? hm(custom.tee) : '';
   const setTee = `<label class="tee ${custom ? 'set' : ''}" aria-pressed="${!!custom}" style="border-color:${rgba(ac, .5)}"><span class="l ac">${custom ? cvs : isGolf ? 'SET TEE' : 'SET START'}</span><span class="v" style="color:${custom ? scoreColor(custom.score) : ac}">${custom ? custom.score : '⌚'}</span><input type="time" id="customTee" value="${cvs || (slot ? hm(slot.tee) : '08:00')}" aria-label="Set your own ${isGolf ? 'tee' : 'start'} time"></label>`;
   const tees = setTee + g.windows.map(t => `<button class="tee" data-tee="${t.tee}" aria-pressed="${t === slot}" style="border-color:${rgba(scoreColor(t.score), .35)}"><span class="l">${hm(t.tee)}${t === g.best ? '◆' : ''}</span><span class="v" style="color:${scoreColor(t.score)}">${t.score}</span></button>`).join('');
-  const tabs = ['BRIEF', 'SCORE', 'FLIGHT', 'SHEET'].filter(t => isGolf || t !== 'FLIGHT').map(t => `<button data-gtab="${t}" aria-pressed="${S.golfTab === t}">${t}</button>`).join('');
+  const tabs = ['BRIEF', 'SCORE', 'FLIGHT', 'BAG', 'SHEET'].filter(t => isGolf || (t !== 'FLIGHT' && t !== 'BAG')).map(t => `<button data-gtab="${t}" aria-pressed="${S.golfTab === t}">${t}</button>`).join('');
   const none = panel('No window', null, '<div class="m dim" style="font-size:11px">NO PLAYABLE DAYLIGHT WINDOW IN FORECAST RANGE</div>', { key: 'nowin', i: 0 });
   let body = '', up = null;
   if (S.golfTab === 'BRIEF') { up = uplink(g.date, slot, g); body = up.html + scoreSummary(g.date, slot, g, 1); }
   else if (S.golfTab === 'SCORE') body = slot ? breakdown(slot) : none;
   else if (S.golfTab === 'FLIGHT') body = slot ? flight(slot) : none;
+  else if (S.golfTab === 'BAG') body = bagPanel();
   else body = teeSheet(g, slot);
   el.innerHTML = `<div class="col" style="gap:10px">${sw}${course ? banner(true) : generic()}<div class="hs" data-chips="golf" style="gap:8px">${chips}</div><div class="hs">${tees}</div><div class="seg">${tabs}</div>${body}</div>`;
   mountPanels(el);
@@ -1068,10 +1074,11 @@ document.body.addEventListener('click', e => {
   const gt = t.closest('[data-gtab]'); if (gt) { S.golfTab = gt.dataset.gtab; renderGolf(); return; }
   const hd = t.closest('[data-hand]'); if (hd) { S.hand = hd.dataset.hand; Store.set('hand', S.hand); renderGolf(); return; }
   const hdg = t.closest('[data-head]'); if (hdg) { Store.set('golfHeading', +hdg.dataset.head); renderGolf(); return; }
-  const bp = t.closest('[data-bagprof]'); if (bp) { const old = golfBag(), nb = BallFlight.defaultBag(bp.dataset.bagprof); nb.clubs.forEach((c, i) => { c.on = old.clubs[i].on; }); Store.set('golfBag', nb); renderGolf(); return; }
-  const bo = t.closest('[data-bagon]'); if (bo) { const b = golfBag(), c = b.clubs[+bo.dataset.bagon]; c.on = !c.on; Store.set('golfBag', b); renderGolf(); return; }
-  const bs = t.closest('[data-bagstep]'); if (bs) { const [i, d] = bs.dataset.bagstep.split(':').map(Number), b = golfBag(); b.clubs[i].carry = Math.max(10, Math.min(350, b.clubs[i].carry + d)); Store.set('golfBag', b); renderGolf(); return; }
-  if (t.closest('[data-bagreset]')) { Store.set('golfBag', BallFlight.defaultBag(golfBag().profile)); renderGolf(); return; }
+  const bp = t.closest('[data-bagprof]'); if (bp) { const b = golfBag(); b.profile = bp.dataset.bagprof; Store.set('golfBag2', b); renderGolf(); return; }
+  const ba = t.closest('[data-bagavg]'); if (ba) { const b = golfBag(); b.clubs[+ba.dataset.bagavg].carry = null; Store.set('golfBag2', b); renderGolf(); return; }
+  const bo = t.closest('[data-bagon]'); if (bo) { const b = golfBag(), c = b.clubs[+bo.dataset.bagon]; c.on = !c.on; Store.set('golfBag2', b); renderGolf(); return; }
+  const bs = t.closest('[data-bagstep]'); if (bs) { const [i, d] = bs.dataset.bagstep.split(':').map(Number), b = golfBag(); b.clubs[i].carry = Math.max(10, Math.min(350, BallFlight.carryOf(b, i) + d)); Store.set('golfBag2', b); renderGolf(); return; }
+  if (t.closest('[data-bagreset]')) { const b = golfBag(); b.clubs.forEach(c => { c.carry = null; }); Store.set('golfBag2', b); renderGolf(); return; }
   if (t.id === 'keySave') {
     const k = ($('#keyIn').value || '').trim();
     if (!GOOGLE_KEY.test(k)) { S.pollenError = "That isn't a Google API key (they start with AIza)."; renderAir(); return; }

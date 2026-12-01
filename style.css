@@ -449,5 +449,6 @@ body[data-shape=round] .ph i,body[data-shape=outline] .ph i{border-radius:50%}
 .ctab.bf .r span.faint{font-size:calc(13px * var(--ds))}
 .bag .br{display:flex;align-items:center;gap:4px;height:36px}.bag .br.off .bn,.bag .br.off .bv{opacity:.4}.bag .bn{flex:1;padding-left:8px;font:calc(11px * var(--ls)) var(--fl),monospace;color:var(--ink,#E8F0FA)}
 .bag button{background:none;border:1px solid rgba(var(--inkrgb),.2);color:var(--dim);width:30px;height:30px;font:calc(10px * var(--ls)) var(--fl),monospace;cursor:pointer}.bag .bchk{width:22px;height:22px;border-color:var(--ac);color:var(--ac)}.bag .bchk[aria-pressed="false"]{border-color:rgba(var(--inkrgb),.3)}
-.bag .bv{width:64px;text-align:center;font:600 calc(15px * var(--ds)) var(--fd),system-ui,sans-serif;color:var(--ink,#E8F0FA)}
+.bag .bv{width:60px;text-align:center;font:600 calc(15px * var(--ds)) var(--fd),system-ui,sans-serif;color:var(--dim);line-height:1}.bag .bv.mine{color:var(--ink,#E8F0FA)}.bag .bv small{display:block;font:calc(7px * var(--ls)) var(--fl),monospace;letter-spacing:1px;color:var(--faint,#7a8699);margin-top:2px}.bag .bv.mine small{color:var(--ac)}
+.bag .bavg{font-size:calc(7px * var(--ls))!important;border-color:var(--ac)!important;color:var(--ac)!important}.bag .bavg:disabled{opacity:.25;cursor:default}
 .bagreset{margin-top:10px;background:none;border:1px solid var(--ac);color:var(--ac);font:calc(9px * var(--ls)) var(--fl),monospace;letter-spacing:1px;padding:8px 12px;cursor:pointer}

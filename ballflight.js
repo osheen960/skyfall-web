@@ -44,14 +44,16 @@ const BallFlight = (() => {
     male: [[10.9, 2686, 167], [9.2, 3655, 158], [9.4, 4350, 152], [10.2, 4437, 146], [10.4, 4630, 142], [11.0, 4836, 137], [12.1, 5361, 132], [14.1, 6231, 127], [16.3, 7097, 120], [18.1, 7998, 115], [20.4, 8647, 109], [24.2, 9304, 102], [27, 9800, 95], [30, 10200, 88], [33, 10400, 80]],
     female: [[13.2, 2611, 140], [11.2, 3300, 132], [12.1, 4501, 128], [12.4, 4774, 125], [13.0, 4900, 122], [13.6, 5000, 120], [14.3, 5079, 119], [17.1, 5943, 114], [19.0, 6699, 110], [20.4, 7465, 104], [23.2, 7672, 98], [25.7, 8403, 86], [28, 8800, 80], [31, 9200, 74], [34, 9400, 68]],
   };
-  /* Starting carries (m) for a typical mid-handicap amateur; meant to be edited to match your own bag. */
-  const DEFAULTS = {
-    male: [190, 175, 165, 155, 150, 145, 140, 132, 124, 115, 105, 95, 85, 72, 58],
-    female: [135, 122, 113, 105, 100, 98, 95, 88, 81, 74, 67, 60, 52, 44, 36],
+  /* Average carries (m) used for any club you haven't entered: Arccos on-course data (2025–26, 30M+ shots, ~74,000
+     golfers; mid-age brackets), converted from total to carry with typical roll. Includes mishits. Women's long irons interpolated. */
+  const AVERAGES = {
+    male: [184, 139, 135, 129, 137, 135, 130, 125, 118, 113, 105, 93, 82, 65, 58],
+    female: [147, 102, 98, 99, 99, 98, 98, 97, 89, 87, 81, 71, 68, 54, 53],
   };
-  const DEFAULT_ON = [1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0];
-
-  function defaultBag(profile = 'male') { return { profile, clubs: CLUBS.map((name, i) => ({ name, on: !!DEFAULT_ON[i], carry: DEFAULTS[profile][i] })) }; }
+  const DEFAULT_ON = { male: [1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0], female: [1, 1, 1, 1, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 0] };
+  /* carry null = not entered: the profile's average is used. */
+  function defaultBag(profile = 'female') { return { profile, clubs: CLUBS.map((name, i) => ({ name, on: !!DEFAULT_ON[profile][i], carry: null })) }; }
+  const carryOf = (bag, i) => bag.clubs[i].carry ?? AVERAGES[bag.profile][i];
 
   /** Ball speed (m/s) that carries exactly [carry] metres in standard air for this club's launch and spin. */
   const calCache = new Map();
@@ -75,14 +77,14 @@ const BallFlight = (() => {
     let head = null, cross = null;
     if (env.heading != null && env.from != null) { const a = (env.from - env.heading) * Math.PI / 180; head = w * Math.cos(a); cross = -w * Math.sin(a); }
     const rows = bag.clubs.map((c, i) => ({ c, i })).filter(o => o.c.on).map(({ c, i }) => {
-      const k = calibrate(bag.profile, i, c.carry), f = (h, x) => fly(k.v, k.la, k.rpm, air, h, x);
+      const cv = carryOf(bag, i), k = calibrate(bag.profile, i, cv), f = (h, x) => fly(k.v, k.la, k.rpm, air, h, x);
       const calm = f(0, 0), into = f(w, 0), down = f(-w, 0), side = f(0, w), plays = head == null ? null : f(head, cross);
-      return { club: c.name, stock: c.carry, calm: Math.round(calm.carry), into: Math.round(into.carry), down: Math.round(down.carry), drift: Math.round(Math.abs(side.drift)), apex: Math.round(calm.apex), land: Math.round(calm.land),
+      return { club: c.name, stock: cv, custom: c.carry != null, calm: Math.round(calm.carry), into: Math.round(into.carry), down: Math.round(down.carry), drift: Math.round(Math.abs(side.drift)), apex: Math.round(calm.apex), land: Math.round(calm.land),
         plays: plays && Math.round(plays.carry), playsDrift: plays && Math.round(plays.drift) };
     });
     return { rows, air: { ...air, rho, densityPct: Math.round((rho / rho0 - 1) * 1000) / 10 }, head, cross };
   }
 
-  return { CLUBS, TEMPLATE, DEFAULTS, defaultBag, density, station, fly, calibrate, table, STD };
+  return { CLUBS, TEMPLATE, AVERAGES, defaultBag, carryOf, density, station, fly, calibrate, table, STD };
 })();
 if (typeof module !== 'undefined') module.exports = BallFlight;
