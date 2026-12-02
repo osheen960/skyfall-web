@@ -829,11 +829,18 @@ const Briefing = {
     const body = `${l('HELLO_' + period, 'Hello.')}${occ ? ' ' + occ : ''} ${city}, ${date}: ${R(c.temperature)}° and ${Codes.label(c.code).toLowerCase()}, heading for ${tmin}–${tmax}°. ${hl} ${kick} ${l('BYE', 'Skyfall out.')}`.replace(/\s+/g, ' ').trim();
     return { title: `${p.name} // Daily briefing`, body };
   },
+  /* Five parts of the day; each gets its own briefing (same split as Android Briefing.SLOTS). */
+  SLOTS: [[0, 'late night'], [5, 'morning'], [11, 'afternoon'], [16, 'evening'], [21, 'night']],
+  slot(t) { const h = new Date(t).getUTCHours(); let i = 0; this.SLOTS.forEach(([h0], k) => { if (h >= h0) i = k; }); return i; },
   aiFacts(w, city) {
-    const c = w.current, t = today(w), dt = new Date(c.time);
-    // Day-level facts from a fixed 06:00 anchor (no live readings): byte-for-byte the same prompt as Android Briefing.aiFacts.
-    const anchor = T(dkey(c.time) + 'T06:00');
-    return `City: ${city}. Date: ${DOWL[dt.getUTCDay()]} ${dt.getUTCDate()} ${['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][dt.getUTCMonth()]}. Today ${R(t ? t.min : c.temperature)}-${R(t ? t.max : c.temperature)}C, ${t ? Codes.label(t.code) : ''}, rain chance up to ${(t && t.popMax) || 0}%, UV ${R((t && t.uvMax) || 0)}. Highlights: ${this.facts(w, anchor).slice(0, 5).join(' ')}` +
+    const c = w.current, t = today(w), dt = new Date(c.time), sl = this.slot(c.time), [h0, part] = this.SLOTS[sl];
+    // Facts from a fixed anchor at the start of this part of the day (no live readings): byte-for-byte the same prompt as Android Briefing.aiFacts.
+    const anchor = T(dkey(c.time) + 'T' + String(h0).padStart(2, '0') + ':00');
+    const tk = dkey(c.time + DAY), tmr = w.daily.find(x => x.date === tk);
+    const ahead = ['It is the small hours: talk about the rest of the night and the day ahead.', 'It is morning: set up the whole day.',
+      `It is the afternoon: the morning is gone, talk only about the rest of today from ${h0}:00 and tonight.`, 'It is the evening: talk about tonight, then a quick look at tomorrow.', 'It is night: a short word on overnight, then mostly tomorrow.'][sl];
+    return `City: ${city}. Date: ${DOWL[dt.getUTCDay()]} ${dt.getUTCDate()} ${['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][dt.getUTCMonth()]}. Part of day: ${part}. ${ahead} Today ${R(t ? t.min : c.temperature)}-${R(t ? t.max : c.temperature)}C, ${t ? Codes.label(t.code) : ''}, rain chance up to ${(t && t.popMax) || 0}%, UV ${R((t && t.uvMax) || 0)}. Highlights from ${String(h0).padStart(2, '0')}:00: ${this.facts(w, anchor).slice(0, 5).join(' ')}` +
+      (sl >= 3 && tmr ? ` Tomorrow ${R(tmr.min)}-${R(tmr.max)}C, ${Codes.label(tmr.code)}, rain chance up to ${tmr.popMax || 0}%.` : '') +
       Occasions.today(dkey(c.time)).map(o => ` Today is ${o.name}.`).join('');
   },
 };

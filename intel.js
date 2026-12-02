@@ -191,7 +191,7 @@ const BriefFresh = {
   STEADY: ['gemini-flash-latest', 'gemini-2.5-flash', 'gemini-flash-lite-latest', 'gemini-2.0-flash'],
   /* Same words as Android Voicebox.briefSystem: keep the two in step. */
   sys(angle) {
-    return `You write the morning briefing on the Skyfall weather console.\n${Voicebox.style()}\nRules: 55 to 95 words, natural British English, in the persona's voice and humour. Open with a fresh greeting (not 'Good morning, city'), then the 2-3 things that actually matter today with their times and numbers, then one practical call (what to wear, when to go out). Frame it like ${angle}, still in the persona's voice. Aim the humour at the weather, never at the reader. Weather only: never mention golf, sport, the gym or any particular activity or hobby. Use ONLY the facts given; never invent times, numbers or events. Plain text, no emojis, no markdown, no lists.`;
+    return `You write the briefing on the Skyfall weather console for the part of the day given.\n${Voicebox.style()}\nRules: 55 to 95 words, natural British English, in the persona's voice and humour. Open with a fresh greeting that fits the part of the day (not 'Good morning, city'), then the 2-3 things that still matter from now on, with their times and numbers (never talk about hours already past), then one practical call (what to wear, when to go out). Frame it like ${angle}, still in the persona's voice. Aim the humour at the weather, never at the reader. Weather only: never mention golf, sport, the gym or any particular activity or hobby. Use ONLY the facts given; never invent times, numbers or events. Plain text, no emojis, no markdown, no lists.`;
   },
   /* Deterministic Gemini call (temperature 0, fixed seed, fixed model order): the phone sends the identical request, so both read the same. */
   async steady(system, prompt, seed) {
@@ -208,15 +208,15 @@ const BriefFresh = {
   },
   get(w, city) {
     const date = new Date(w.current.time).toISOString().slice(0, 10);
-    const dayK = 'briefDay3_' + SkyPrefs.persona + '_' + date + '_' + String(city).trim().toLowerCase();   // per place: never show another location's briefing
+    const sl = Briefing.slot(w.current.time), dayK = 'briefDay4_' + SkyPrefs.persona + '_' + date + '_' + sl + '_' + String(city).trim().toLowerCase();   // per place: never show another location's briefing
     const day = Store.get(dayK, null);
     if (day) return day;   // one briefing per day, place and persona: once written it stays put
     const angles = ["a starship captain's log", 'a nature documentary', 'a film-noir monologue', 'a breaking-news bulletin', 'a heist briefing', 'a game-show host', 'a mission control go/no-go poll', 'a weary tour guide', 'a royal proclamation', 'a late-night radio host', 'a war-room situation report', 'a cooking show', 'a museum audio guide', "a weather god's performance review"];
-    const epochDay = Math.floor(T(date + 'T00:00') / DAY), angle = angles[((epochDay * 5) % angles.length + angles.length) % angles.length];
+    const epochDay = Math.floor(T(date + 'T00:00') / DAY), angle = angles[((epochDay * 5 + sl * 3) % angles.length + angles.length) % angles.length];
     if (this.busy || (!VoiceKeys.gemini && !self.LanguageModel)) return null;
     this.busy = true;
     const sys = this.sys(angle), facts = Briefing.aiFacts(w, city);
-    const go = VoiceKeys.gemini ? this.steady(sys, facts, epochDay) : Smart.ask(sys, facts);
+    const go = VoiceKeys.gemini ? this.steady(sys, facts, epochDay * 10 + sl) : Smart.ask(sys, facts);
     go.then(x => { const v = x.replace(/[*#_`]/g, '').replace(/\s+/g, ' ').trim(); if (v.length > 40) { Store.set(dayK, v); window.dispatchEvent(new Event('skyfall:refresh')); } })
       .catch(() => { }).finally(() => { this.busy = false; });
     return null;
