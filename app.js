@@ -964,6 +964,30 @@ setInterval(() => {
 /* ---------- settings (mirror of Android ui/Settings.kt) ---------- */
 const TAB_LABELS = [['SCAN', '24H forecast'], ['TRAJ', '10-day outlook'], ['DATA', 'Telemetry'], ['ACT', 'Activities'], ['AIR', 'Air & pollen']];
 const CORE_LABELS = [['quick', 'Quick stats'], ['loadout', 'Loadout'], ['comms', 'Comms bulletin'], ['bom', 'BoM station line'], ['analysis', 'Analysis (confidence, comfort, plan, commute)'], ['ask', 'Ask Skyfall']];
+/* ---------- studio, credits, legal (same content as Android ui/Studio.kt) ---------- */
+const STUDIO = { name: 'Intruder Creation Studios', author: 'Osheen Walawedura', copyright: '© 2026 Intruder Creation Studios. All rights reserved.' };
+const BUILD = (document.querySelector('meta[name="skyfall-build"]') || {}).content || '';
+const CREDITS = [
+  ['Weather forecasts', 'Open-Meteo.com, under CC BY 4.0, from national weather services including ECMWF, DWD, NOAA and the Bureau of Meteorology.'],
+  ['Air quality', 'Open-Meteo air-quality API, using Copernicus Atmosphere Monitoring Service (CAMS) data.'],
+  ['Place search', 'Open-Meteo geocoding, using GeoNames data under CC BY 4.0.'],
+  ['Place names', 'BigDataCloud reverse geocoding.'],
+  ['Station observations', 'Bureau of Meteorology. © Commonwealth of Australia.'],
+  ['Aviation weather', 'aviationweather.gov (NOAA / National Weather Service).'],
+  ['Pollen', 'Google Pollen API, with your own key.'],
+  ['News', 'ABC News (Australia) and BBC News feeds. Headlines and stories remain © their publishers; Skyfall links to the source.'],
+  ['AI writing', 'Google Gemini API (your own key) and your browser\'s built-in AI where available.'],
+  ['Voices', 'Google Cloud Text-to-Speech (your own key).'],
+  ['Golf club averages', 'Arccos Golf published averages; tour launch data from PGA and LPGA TrackMan averages.'],
+  ['Activity photos', 'Unsplash and its photographers, under the Unsplash License (named below).'],
+  ['3D scenes', 'three.js, MIT License.'],
+  ['Fonts', 'Share Tech Mono, Rajdhani, Orbitron, Cinzel, IM Fell, Bebas Neue, Playfair Display, Space Grotesk, Fredoka, Comic Neue, Bangers, Marcellus, Oswald, Righteous and Rye under the SIL Open Font License; Special Elite under the Apache License 2.0.'],
+  ['Hosting', 'GitHub Pages.'],
+];
+const LEGAL = 'Skyfall is provided as is, without warranty of any kind. Forecasts, alerts and scores are guidance only: always check official warnings from the Bureau of Meteorology and local authorities before acting on the weather. Third-party names and trademarks belong to their owners and are used only to identify their services; their use does not imply endorsement.';
+const LOCK_HTML = (document.querySelector('#studio .lock') || {}).outerHTML || '';
+function studioLock() { return LOCK_HTML; }
+
 let stQuery = '', stTab = 0;
 function themeCard(t) {
   const p = LIGHT ? t.light : t.dark, on = t.id === Prefs.theme, W = 140, H = 34, r = Math.min(t.radius * .6, 16), c = 9;
@@ -995,7 +1019,7 @@ function renderSettings() {
   const el = $('#settings'), scroll = el.querySelector('.st-body')?.scrollTop || 0;
   const mine = Prefs.activities.map((id, i) => { const a = Activities.find(id); return a ? `<span class="st-mine ${i === 0 ? 'first' : ''}" data-first="${id}">${i === 0 ? '★ ' : ''}${esc(a.name)}<i data-toggle="${id}" aria-label="Remove ${esc(a.name)}">×</i></span>` : ''; }).join('');
   el.innerHTML = `<div class="st-head"><div style="flex:1"><div class="k">CUSTOMISE</div><h2>Settings</h2></div><button class="st-x" id="stClose" aria-label="Close settings">✕</button></div>
-  <nav class="st-tabs" role="tablist">${['Look', 'Activities', 'Voice', 'Alerts', 'Layout', 'Privacy'].map((l, i) => `<button role="tab" data-sttab="${i}" aria-selected="${i === stTab}">${l}</button>`).join('')}</nav>
+  <nav class="st-tabs" role="tablist">${['Look', 'Activities', 'Voice', 'Alerts', 'Layout', 'Privacy', 'About'].map((l, i) => `<button role="tab" data-sttab="${i}" aria-selected="${i === stTab}">${l}</button>`).join('')}</nav>
   <div class="st-body">
     <section class="st-card" data-st="0"><h3>Appearance</h3><div class="sub">Dark or light, then pick a look.</div>
       <div class="st-seg"><button data-mode="dark" aria-pressed="${!LIGHT}">Dark</button><button data-mode="light" aria-pressed="${LIGHT}">Light</button></div>
@@ -1046,9 +1070,13 @@ function renderSettings() {
     <section class="st-card" data-st="5"><h3>Hosting</h3><div class="sub" style="font-size:14px;line-height:1.5;color:var(--ink)">The site is static files on GitHub Pages. GitHub, like any web host, may log visitors' IP addresses; Skyfall itself collects nothing.</div></section>
     <section class="st-card" data-st="5"><h3>Location</h3><div class="sub" style="font-size:14px;line-height:1.5;color:var(--ink)">Location is only used in your browser to pick your forecast, and only if you allow it. You can always search for a place instead.</div></section>
     <section class="st-card" data-st="5"><h3>The Android app</h3><div class="sub" style="font-size:14px;line-height:1.5;color:var(--ink)">The app works the same way: everything is stored on the phone, alerts and briefings are worked out on the device, and it only contacts the public weather and news services, plus Google Gemini if you add your own key for fresh daily lines.</div></section>
-    <section class="st-card" data-st="5"><h3>Activity photos</h3><div class="sub">From Unsplash, under the Unsplash License. Served with this site; your browser loads only the one for the activity you're viewing.</div><div id="stCredits" class="sub" style="font-size:12px;line-height:1.6;color:var(--ink)">${creditsHtml()}</div></section>
+    
+    <section class="st-card" data-st="6"><h3>Skyfall</h3><div class="about-lock">${studioLock()}</div><div class="m ac" style="font-size:11px;letter-spacing:2px;margin-top:14px">SKYFALL · WEB BUILD ${BUILD}</div><div class="sub" style="font-size:14px;line-height:1.5;color:var(--ink);margin-top:6px">Created by ${STUDIO.author} at ${STUDIO.name}.</div><div class="sub">${STUDIO.copyright}</div></section>
+    <section class="st-card" data-st="6"><h3>Credits</h3><div class="sub">Skyfall is built on the work of these services and projects.</div><dl class="credit">${CREDITS.map(([t, b]) => `<dt>${esc(t)}</dt><dd>${esc(b)}</dd>`).join('')}</dl></section>
+    <section class="st-card" data-st="6"><h3>Activity photos</h3><div class="sub">From Unsplash, under the Unsplash License. Served with this site; your browser loads only the one for the activity you're viewing.</div><div id="stCredits" class="sub" style="font-size:12px;line-height:1.6;color:var(--ink)">${creditsHtml()}</div></section>
+    <section class="st-card" data-st="6"><h3>Legal</h3><div class="sub" style="font-size:13px;line-height:1.5;color:var(--ink)">${esc(LEGAL)}</div><div class="m dim" style="font-size:10px;margin-top:10px">${STUDIO.copyright}</div></section>
     <button class="st-reset" id="stReset">Reset to defaults</button>
-    <div class="st-foot">SAVED ON THIS DEVICE. WEATHER DATA IS ALWAYS OPEN-METEO.</div>
+    <div class="st-foot">SAVED ON THIS DEVICE. WEATHER DATA IS ALWAYS OPEN-METEO.</div><div class="st-foot" data-sttab="6" style="cursor:pointer">SKYFALL WEB BUILD ${BUILD} · ${STUDIO.copyright.toUpperCase()}</div>
   </div>`;
   el.querySelectorAll('.st-card').forEach(sec => { sec.hidden = +sec.dataset.st !== stTab; });
   el.querySelector('.st-body').scrollTop = scroll;
@@ -1130,6 +1158,9 @@ document.body.addEventListener('click', e => {
 async function boot() {
   LIGHT = Store.get('theme', 'dark') === 'light'; setPalette(); computeTabs();
   Scene.mount($('#sky'));
+  // Studio ident (Intruder Creation Studios), once per page load; tap to skip. Then the boot sequence.
+  await new Promise(res => { const st = $('#studio'); let done = false; const fin = () => { if (done) return; done = true; st.classList.add('gone'); setTimeout(() => st.remove(), 450); res(); };
+    st.addEventListener('click', fin); setTimeout(fin, reduce ? 900 : 2350); });
   if (!Prefs.boot) $('#boot').classList.add('gone');
   const lines = ['SKYFALL // ATMOS-7', '> HANDSHAKE ........ OK', '> OPEN-METEO ....... LINKED', '> FAIRWAY UPLINK ... ARMED', '> HUD .............. ONLINE'];
   const bl = $('.boot-lines'); let i = 0;
