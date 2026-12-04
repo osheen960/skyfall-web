@@ -511,7 +511,8 @@ function uplink(date, slot, g) {
     return { html: panel(`${a.name} // briefing`, a.tag, `<div class="uplink" id="uplink"></div>${slot ? `<div class="tiny" style="margin-top:8px">RE: ${hm(slot.tee)} START · SCORE ${slot.score} · GRADE ${Golf.grade(slot.score)}</div>${pinBtn(a.id, slot)}` : ''}`, { key: 'uplink', i: 0 }), text };
   }
   const lines = Caddie.dayLines(g), gd = Activities.find('golf'), base0 = slot ? lines[slot.tee] || lines[slot.tee - slot.tee % HOUR] || Caddie.banter(g) : Caddie.banter(g);
-  const fr = slot && gd && !/^Ah, such a beautiful morning!/.test(base0) ? ActFresh.get(gd, slot, date) : null, text = fr || base0;
+  // Saturdays keep the house opener, but the rest is written fresh like any other day.
+  const fr = slot && gd ? ActFresh.get(gd, slot, date) : null, text = fr ? (base0.startsWith(Caddie.SAT) && !fr.startsWith(Caddie.SAT) ? Caddie.SAT + ' ' + fr : fr) : base0;
   const freq = (121.5 + (Math.floor(T(date + 'T00:00') / DAY) % 37) * .25).toFixed(2);
   return { html: panel('Fairway uplink // transmission', `FQ ${freq}`, `<div class="uplink" id="uplink"></div>${slot ? `<div class="tiny" style="margin-top:8px">RE: ${hm(slot.tee)} SLOT · SCORE ${slot.score} · GRADE ${Golf.grade(slot.score)}</div>${pinBtn('golf', slot)}` : ''}`, { key: 'uplink', i: 0 }), text };
 }

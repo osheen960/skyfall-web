@@ -414,13 +414,13 @@ const Caddie = {
     const sat = dow(T(day.date + 'T00:00')) === 6;
     const last = day.windows.length ? hourOf(day.windows[day.windows.length - 1].tee) : null;
     const usedM = new Set(), usedK = new Set(), out = {};
-    const seed = Math.floor(T(day.date + 'T00:00') / DAY);
     day.windows.forEach(b => {
       const m = this.mains(b), k = this.kickers(b, last), hr = hourOf(b.tee);
-      const st = fmod(seed + hr * 3, m.length);
+      // Hash of the date (not a linear day count): weekly-spaced days no longer land on the same line (same as Android Golf.kt).
+      const hs = x => [...x].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) | 0, 0), st = fmod(hs(`${day.date}m${hr}`), m.length);
       let main = m[st]; for (let i = 0; i < m.length; i++) { const c = m[(st + i) % m.length]; if (!usedM.has(c)) { main = c; break; } }
       usedM.add(main);
-      const ks = fmod(seed * 5 + hr, k.length);
+      const ks = fmod(hs(`${day.date}k${hr}`), k.length);
       let kick = k[ks]; for (let i = 0; i < k.length; i++) { const c = k[(ks + i) % k.length]; if (!usedK.has(c)) { kick = c; break; } }
       usedK.add(kick);
       const body = b.storm ? main : `${main} ${kick}`;
