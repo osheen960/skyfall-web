@@ -323,6 +323,25 @@ const compass16 = d => ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', '
 const compass8 = d => ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'][Math.floor(fmod(d, 360) / 45 + 0.5) % 8];
 
 /* ---------- unhinged commentary, unique per tee slot within a day ---------- */
+/* Never-repeat picker for built-in lines (mirrors Android data/Unique.kt): each context gets a line you haven't seen,
+   fixed for that context; wording is compared without numbers. Only when a whole pool is used up does the oldest come back. */
+const Unique = {
+  skel: x => x.replace(/[0-9][0-9.,–-]*/g, '#'),
+  hc: x => [...x].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) | 0, 0),
+  pick(ctx, opts, start) {
+    if (!opts.length) return '';
+    const map = Store.get('uqMap', {}), seen = Store.get('uqSeen', []), sk = this.skel;
+    if (map[ctx] != null) { const hit = opts.find(o => sk(o) === map[ctx]); if (hit) return hit; }
+    const n = opts.length, order = Array.from({ length: n }, (_, i) => opts[fmod(start + i, n)]);
+    const c = order.find(o => !seen.includes(this.hc(sk(o)))) || order.slice().sort((a, b) => seen.lastIndexOf(this.hc(sk(a))) - seen.lastIndexOf(this.hc(sk(b))))[0];
+    const h = this.hc(sk(c)); delete map[ctx]; map[ctx] = sk(c);
+    const s2 = seen.filter(x => x !== h); s2.push(h);
+    const keys = Object.keys(map); keys.slice(0, Math.max(0, keys.length - 400)).forEach(k => delete map[k]);
+    Store.set('uqMap', map); Store.set('uqSeen', s2.slice(-1500));
+    return c;
+  },
+};
+
 const Caddie = {
   SAT: 'Ah, such a beautiful morning!',
   mains(b) {
@@ -416,13 +435,12 @@ const Caddie = {
     const usedM = new Set(), usedK = new Set(), out = {};
     day.windows.forEach(b => {
       const m = this.mains(b), k = this.kickers(b, last), hr = hourOf(b.tee);
-      // Hash of the date (not a linear day count): weekly-spaced days no longer land on the same line (same as Android Golf.kt).
-      const hs = x => [...x].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) | 0, 0), st = fmod(hs(`${day.date}m${hr}`), m.length);
-      let main = m[st]; for (let i = 0; i < m.length; i++) { const c = m[(st + i) % m.length]; if (!usedM.has(c)) { main = c; break; } }
-      usedM.add(main);
-      const ks = fmod(hs(`${day.date}k${hr}`), k.length);
-      let kick = k[ks]; for (let i = 0; i < k.length; i++) { const c = k[(ks + i) % k.length]; if (!usedK.has(c)) { kick = c; break; } }
-      usedK.add(kick);
+      // Never-repeat: the main line and the kicker are each the one you've gone longest without seeing (Unique), fixed for this day and slot.
+      const hs = x => [...x].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) | 0, 0);
+      const mainsLeft = m.filter(x => !usedM.has(x)).length ? m.filter(x => !usedM.has(x)) : m, kl = k.filter(x => !usedK.has(x)).length ? k.filter(x => !usedK.has(x)) : k;
+      const main = Unique.pick(`golfm|${day.date}|${hr}`, mainsLeft, fmod(hs(`${day.date}m${hr}`), mainsLeft.length));
+      const kick = b.storm ? '' : Unique.pick(`golfk|${day.date}|${hr}`, kl, fmod(hs(`${day.date}k${hr}`), kl.length));
+      usedM.add(main); if (kick) usedK.add(kick);
       const body = b.storm ? main : `${main} ${kick}`;
       out[b.tee] = sat ? `${this.SAT} ${body}` : body;
     });
@@ -702,7 +720,8 @@ const Activities = {
     const o = a.group === 'run' ? (Voice.id === 'deadpan' || !closers.length ? pool : pool.flatMap(l => closers.map(k => l + ' ' + k)))
       : combos.length ? (Voice.id === 'deadpan' ? [...combos, ...pool] : combos) : pool;
     const hid = [...a.id].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) | 0, 0);
-    const line = o[fmod(Math.floor(T(date + 'T00:00') / DAY) * 7919 + new Date(t.tee).getUTCHours() * 104729 + hid * 31, o.length)]
+    // Never-repeat: a line you haven't seen before, fixed for this persona/activity/day/slot.
+    const line = Unique.pick(`act|${Voice.id}|${a.id}|${date}|${new Date(t.tee).getUTCHours()}`, o, fmod(Math.floor(T(date + 'T00:00') / DAY) * 7919 + new Date(t.tee).getUTCHours() * 104729 + hid * 31, o.length))
       .replaceAll('{N}', a.name).replaceAll('{n}', a.name.toLowerCase()).replaceAll('{pop}', t.pop).replaceAll('{mm}', f1(t.mm))
       .replaceAll('{wind}', R(t.wind)).replaceAll('{gust}', R(t.gust)).replaceAll('{tmax}', isNaN(t.tMax) ? '--' : R(t.tMax))
       .replaceAll('{tmin}', isNaN(t.tMin) ? '--' : R(t.tMin)).replaceAll('{uv}', R(t.uv)).replaceAll('{score}', t.score);
