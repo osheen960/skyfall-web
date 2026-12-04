@@ -789,10 +789,17 @@ const Occasions = {
     return this.on(dateKey || new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10), this.state);
   },
   all() { const seen = new Set(); return (CATALOG.occasions || []).filter(o => !seen.has(o.name) && seen.add(o.name)).map(o => [o.id, o.name]); },
+  /* Which day of a multi-day occasion this is ("the 2nd night of Hanukkah"), so each day reads differently (same as Android Occasions.label). */
+  label(o) {
+    if ((o.span || 1) <= 1 || o.quiet) return o.name;
+    const n = o.day + 1, ord = n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : n % 10 === 1 ? 'st' : n % 10 === 2 ? 'nd' : n % 10 === 3 ? 'rd' : 'th');
+    return o.id === 'hanukkah' ? `the ${ord} night of ${o.name}` : `day ${n} of ${o.name}`;
+  },
   line(o, seed) {
     if (o.quiet) return null;
     const t = Voice.line('OCC', o.cat, seed) || '{name}.', st = this.state;
-    return Voice.fill(t, { name: o.name }) + (o.ph && o.cat !== 'PUBLIC' ? ` Public holiday${st ? ` in ${st.toUpperCase()}` : ''}.` : '');
+    const f = Voice.fill(t, { name: this.label(o) });
+    return f.charAt(0).toUpperCase() + f.slice(1) + (o.ph && o.cat !== 'PUBLIC' ? ` Public holiday${st ? ` in ${st.toUpperCase()}` : ''}.` : '');
   },
 };
 
@@ -802,7 +809,7 @@ const Briefing = {
   facts(w, anchor) {
     const c = w.current, now = anchor || c.time, d = today(w); if (!d) return [];
     const from = now - (now % HOUR), day = w.hourly.filter(h => dkey(h.time) === dkey(now) && h.time >= from);
-    const seed = Math.floor(T(dkey(now) + 'T00:00') / DAY), pick = (...o) => o[fmod(seed + o.length * 7, o.length)], out = [];
+    const seed = Math.floor(T(dkey(now) + 'T00:00') / DAY), pick = (...o) => o[fmod(seed * 5 + new Date(now).getUTCHours() * 3 + o.length * 7, o.length)], out = [];   // varies by day and part of day (same as Android)
     const wet = day.filter(h => (h.pop || 0) >= 40 || h.precip >= 0.3);
     if (wet.length) {
       const fromT = wet[0].time, to = wet[wet.length - 1].time + HOUR, peak = Math.max(...wet.map(h => h.pop || 0)), mm = day.reduce((s, h) => s + (h.precip || 0), 0).toFixed(1);
@@ -826,7 +833,7 @@ const Briefing = {
     const wd = dow(now);
     if (wd === 4 || wd === 5) { const wk = w.daily.filter(x => [6, 0].includes(dow(T(x.date + 'T00:00')))).slice(0, 2);
       if (wk.length === 2) out.push([35, `Weekend: Sat ${R(wk[0].min)}–${R(wk[0].max)}° (${wk[0].popMax || 0}% rain), Sun ${R(wk[1].min)}–${R(wk[1].max)}° (${wk[1].popMax || 0}%).`]); }
-    if ((d.code || 0) <= 3) out.push([20, pick(`Sunset ${hm(d.sunset)}.`, `Light until ${hm(d.sunset)}.`)]);
+    if ((d.code || 0) <= 3 && now < d.sunset) out.push([20, pick(`Sunset ${hm(d.sunset)}.`, `Light until ${hm(d.sunset)}.`)]);
     return out.sort((x, y) => y[0] - x[0]).map(x => x[1]);
   },
   /** Built-in version in the active personality (the AI-written one replaces it when available). */
@@ -860,7 +867,7 @@ const Briefing = {
       `It is the afternoon: the morning is gone, talk only about the rest of today from ${h0}:00 and tonight.`, 'It is the evening: talk about tonight, then a quick look at tomorrow.', 'It is night: a short word on overnight, then mostly tomorrow.'][sl];
     return `City: ${city}. Date: ${DOWL[dt.getUTCDay()]} ${dt.getUTCDate()} ${['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][dt.getUTCMonth()]}. Part of day: ${part}. ${ahead} Today ${R(t ? t.min : c.temperature)}-${R(t ? t.max : c.temperature)}C, ${t ? Codes.label(t.code) : ''}, rain chance up to ${(t && t.popMax) || 0}%, UV ${R((t && t.uvMax) || 0)}. Highlights from ${String(h0).padStart(2, '0')}:00: ${this.facts(w, anchor).slice(0, 5).join(' ')}` +
       (sl >= 3 && tmr ? ` Tomorrow ${R(tmr.min)}-${R(tmr.max)}C, ${Codes.label(tmr.code)}, rain chance up to ${tmr.popMax || 0}%.` : '') +
-      Occasions.today(dkey(c.time)).map(o => ` Today is ${o.name}.`).join('');
+      Occasions.today(dkey(c.time)).map(o => ` Today is ${Occasions.label(o)}.`).join('');
   },
 };
 

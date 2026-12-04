@@ -209,7 +209,7 @@ const BriefFresh = {
   },
   get(w, city) {
     const date = new Date(w.current.time).toISOString().slice(0, 10);
-    const sl = Briefing.slot(w.current.time), dayK = 'briefDay4_' + SkyPrefs.persona + '_' + date + '_' + sl + '_' + String(city).trim().toLowerCase();   // per place: never show another location's briefing
+    const sl = Briefing.slot(w.current.time), dayK = 'briefDay5_' + SkyPrefs.persona + '_' + date + '_' + sl + '_' + String(city).trim().toLowerCase();   // per place: never show another location's briefing
     const day = Store.get(dayK, null);
     if (day) return day;   // one briefing per day, place and persona: once written it stays put
     const angles = ["a starship captain's log", 'a nature documentary', 'a film-noir monologue', 'a breaking-news bulletin', 'a heist briefing', 'a game-show host', 'a mission control go/no-go poll', 'a weary tour guide', 'a royal proclamation', 'a late-night radio host', 'a war-room situation report', 'a cooking show', 'a museum audio guide', "a weather god's performance review"];
