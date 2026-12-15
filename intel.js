@@ -76,8 +76,10 @@ const Voicebox = {
   },
   style() {
     const p = Voice.persona();
-    const s = [Voice.line('SITREP', 'CLOUDY', 1), Voice.line('THERMAL', 'SWING', 2), Voice.line('BRIEF', 'BYE', 0), Voice.line('NEWS', 'INTRO', 0)].filter(Boolean).join(' | ');
-    return `Persona: ${p ? p.name : 'Deadpan'} - ${p ? p.tagline : 'dark, dry, wildly unhinged humour'}. Sample lines in this voice: ${s}. Go unhinged: maximum sarcasm, absurd escalation and pitch-black humour, fully in this persona's voice and world, like the sample lines but wilder. Aim it all at the weather, the universe, fate and the situation: never name-call, insult or belittle the listener.`;
+    // Samples rotate by day (same on Android) so the model doesn't keep echoing the same few lines.
+    const d = Math.floor((Date.now() - new Date().getTimezoneOffset() * 60000) / DAY);
+    const s = [Voice.line('SITREP', ['CLOUDY', 'CLEAR_DAY', 'RAIN', 'PARTLY'][fmod(d, 4)], d), Voice.line('BRIEF', ['HOT', 'COLD', 'WET', 'NICE'][fmod(d, 4)], d), Voice.line('KICK', 'ANY', d * 3)].filter(Boolean).join(' | ');
+    return `Persona: ${p ? p.name : 'Deadpan'} - ${p ? p.tagline : 'dark, dry, wildly unhinged humour'}. Sample lines in this voice: ${s}. Go unhinged: maximum sarcasm, absurd escalation and pitch-black humour, fully in this persona's voice, like the sample lines but wilder and never reusing their wording. Keep the persona's attitude, but use golf or any other sport's imagery only when the topic is that sport. Aim it all at the weather, the universe, fate and the situation: never name-call, insult or belittle the listener.`;
   },
   RULES: `
 Rules:
@@ -170,7 +172,7 @@ const ActFresh = {
   busy: {},
   get(a, t, date) {
     if (!VoiceKeys.gemini || !t) return null;
-    const k = 'act6_' + SkyPrefs.persona + '_' + a.id + '_' + date + '_' + t.tee + '_' + t.score;
+    const k = 'act7_' + SkyPrefs.persona + '_' + a.id + '_' + date + '_' + t.tee + '_' + t.score;
     const c = Store.get(k, null); if (c) return c;
     if (this.busy[k]) return null; this.busy[k] = true;
     const hm = ms => new Date(ms).toISOString().slice(11, 16);
@@ -209,7 +211,7 @@ const BriefFresh = {
   },
   get(w, city) {
     const date = new Date(w.current.time).toISOString().slice(0, 10);
-    const sl = Briefing.slot(w.current.time), dayK = 'briefDay5_' + SkyPrefs.persona + '_' + date + '_' + sl + '_' + String(city).trim().toLowerCase();   // per place: never show another location's briefing
+    const sl = Briefing.slot(w.current.time), dayK = 'briefDay6_' + SkyPrefs.persona + '_' + date + '_' + sl + '_' + String(city).trim().toLowerCase();   // per place: never show another location's briefing
     const day = Store.get(dayK, null);
     if (day) return day;   // one briefing per day, place and persona: once written it stays put
     const angles = ["a starship captain's log", 'a nature documentary', 'a film-noir monologue', 'a breaking-news bulletin', 'a heist briefing', 'a game-show host', 'a mission control go/no-go poll', 'a weary tour guide', 'a royal proclamation', 'a late-night radio host', 'a war-room situation report', 'a cooking show', 'a museum audio guide', "a weather god's performance review"];
